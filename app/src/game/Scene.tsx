@@ -1,10 +1,14 @@
 import * as THREE from 'three'
 import { Canvas } from '@react-three/fiber'
-import { Sky, Lights, Water, Lanterns, Waterfall, Fireflies, Rocks } from './Sky'
+import { Sky, Lights, Water, Lanterns, Waterfall, Fireflies, Rocks, setDayPhase } from './Sky'
 import { WorldMesh } from './WorldMesh'
 import { Flora } from './Flora'
 import { LocalPlayer, RemotePlayer } from './PlayerRig'
 import { PLAYERS, type PlayerId } from '../config'
+
+if (typeof window !== 'undefined') {
+  ;(window as unknown as { __tvPhase?: (p: number) => void }).__tvPhase = setDayPhase
+}
 
 export function Scene({ me }: { me: PlayerId }) {
   return (

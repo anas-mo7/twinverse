@@ -7,7 +7,12 @@ import { world } from './worldRuntime'
 import { DAY_LENGTH, sampleSky, skyPalette } from './dayNight'
 
 /** One clock for the whole world. Starts at dusk so the first look is warm. */
-let dayPhase = 0.63
+let dayPhase = 0.5
+
+/** Set from a screenshot pass or a debug hook; the cycle carries on from there. */
+export function setDayPhase(p: number) {
+  dayPhase = ((p % 1) + 1) % 1
+}
 
 function skyMaterial() {
   return new THREE.ShaderMaterial({
@@ -40,11 +45,15 @@ function skyMaterial() {
         col = mix(col, uTop, smoothstep(0.30, 0.92, h));
         col = mix(uBottom, col, smoothstep(-0.22, -0.02, h));
         float d = max(dot(normalize(vDir), uSunDir), 0.0);
-        col += uSunColor * (pow(d, 90.0) * 1.1 + pow(d, 6.0) * 0.14);
+        col += uSunColor * (pow(d, 120.0) * 0.9 + pow(d, 3.0) * 0.08);
         gl_FragColor = vec4(col, 1.0);
       }
     `,
   })
+}
+
+if (typeof window !== 'undefined') {
+  ;(window as unknown as { __tvSky?: unknown }).__tvSky = skyPalette
 }
 
 export function Sky() {
@@ -98,7 +107,7 @@ export function Sky() {
   return (
     <>
       <mesh material={mat} frustumCulled={false} renderOrder={-1}>
-        <sphereGeometry args={[420, 32, 24]} />
+        <sphereGeometry args={[420, 72, 48]} />
       </mesh>
       <Stars radius={170} depth={80} count={2400} factor={5} saturation={0.35} fade speed={0.35} />
     </>
@@ -122,9 +131,9 @@ export function Lights() {
   return (
     <>
       <hemisphereLight ref={hemi} args={['#a8bcff', '#33254a', 0.95]} />
-      <ambientLight intensity={0.22} color="#8ea0ff" />
+      <ambientLight intensity={0.42} color="#93a6ff" />
       <directionalLight ref={sun} position={[38, 44, 18]} intensity={2.6} color="#ffd9ae" />
-      <directionalLight position={[-24, 16, -28]} intensity={0.45} color="#7f8cff" />
+      <directionalLight position={[-24, 16, -28]} intensity={0.7} color="#8f9bff" />
     </>
   )
 }
