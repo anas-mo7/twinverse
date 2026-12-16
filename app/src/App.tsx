@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { Scene } from './game/Scene'
 import { Login } from './ui/Login'
 import { Hud } from './ui/Hud'
+import { RotatePrompt, usePortrait } from './ui/Rotate'
 import { net } from './net/net'
 import { store, useStore } from './state/store'
 import type { PlayerId } from './config'
@@ -17,6 +18,7 @@ export function showBubble(from: PlayerId, text: string) {
 export default function App() {
   const phase = useStore((s) => s.phase)
   const me = useStore((s) => s.me)
+  const portrait = usePortrait()
 
   // Restore a session so a phone that already entered goes straight in.
   useEffect(() => {
@@ -47,6 +49,7 @@ export default function App() {
     <div className="tv-app">
       <Scene me={me} />
       <Hud me={me} />
+      {portrait && <RotatePrompt />}
     </div>
   )
 }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { PLAYERS, type PlayerId } from '../config'
 import { store } from '../state/store'
+import { goLandscape } from './Rotate'
 
 function Starfield() {
   const ref = useRef<HTMLCanvasElement>(null)
@@ -62,6 +63,7 @@ export function Login() {
 
   const enter = (id: PlayerId) => {
     localStorage.setItem('twinverse.session', id)
+    void goLandscape()
     store.set({ phase: 'world', me: id })
   }
 
