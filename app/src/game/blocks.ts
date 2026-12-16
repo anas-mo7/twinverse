@@ -321,10 +321,10 @@ function drawTile(ctx: CanvasRenderingContext2D, id: number) {
     case T.leavesWarm: {
       base(ctx, x, y, '#5c8a2f')
       noise(ctx, x, y, 41, 0.24, 1)
-      for (let i = 0; i < 90; i++) {
+      for (let i = 0; i < 58; i++) {
         const px = x + r() * TILE
         const py = y + r() * TILE
-        ctx.fillStyle = r() > 0.5 ? 'rgba(150,190,70,0.7)' : 'rgba(52,86,26,0.75)'
+        ctx.fillStyle = r() > 0.5 ? 'rgba(132,168,66,0.5)' : 'rgba(56,90,30,0.5)'
         ctx.beginPath()
         ctx.ellipse(px, py, 1.4 + r() * 2, 1 + r() * 1.4, r() * Math.PI, 0, Math.PI * 2)
         ctx.fill()
@@ -334,10 +334,10 @@ function drawTile(ctx: CanvasRenderingContext2D, id: number) {
     case T.leavesTeal: {
       base(ctx, x, y, '#1f6b5e')
       noise(ctx, x, y, 42, 0.24, 1)
-      for (let i = 0; i < 90; i++) {
+      for (let i = 0; i < 58; i++) {
         const px = x + r() * TILE
         const py = y + r() * TILE
-        ctx.fillStyle = r() > 0.5 ? 'rgba(64,150,120,0.7)' : 'rgba(12,56,50,0.75)'
+        ctx.fillStyle = r() > 0.5 ? 'rgba(56,132,106,0.5)' : 'rgba(14,58,52,0.5)'
         ctx.beginPath()
         ctx.ellipse(px, py, 1.4 + r() * 2, 1 + r() * 1.4, r() * Math.PI, 0, Math.PI * 2)
         ctx.fill()

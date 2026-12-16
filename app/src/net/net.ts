@@ -34,6 +34,7 @@ type Handler = (msg: any) => void
 class Net {
   private client: MqttClient | null = null
   private brokerIndex = 0
+  private reconnectTimer: number | null = null
   private me: PlayerId | null = null
   private id = Math.random().toString(36).slice(2, 10)
   private hb: number | null = null
@@ -68,15 +69,13 @@ class Net {
     })
     this.client = client
     const failover = () => {
-      if (settled) return
       settled = true
       try {
         client.end(true)
       } catch {
         /* already gone */
       }
-      this.brokerIndex++
-      window.setTimeout(() => this.connect(), 1200)
+      this.scheduleReconnect()
     }
     client.on('connect', () => {
       settled = true
@@ -91,9 +90,19 @@ class Net {
     client.on('message', (_topic, payload) => this.handle(payload.toString()))
     client.on('error', failover)
     client.on('close', () => {
-      store.set({ net: 'offline' })
-      if (!settled) failover()
+      store.set({ net: 'connecting' })
+      failover()
     })
+  }
+
+  /** Cycles the brokers forever, so a dropped phone connection heals itself. */
+  private scheduleReconnect() {
+    if (this.reconnectTimer !== null) return
+    this.reconnectTimer = window.setTimeout(() => {
+      this.reconnectTimer = null
+      this.brokerIndex++
+      this.connect()
+    }, 2200)
   }
 
   private handle(raw: string) {

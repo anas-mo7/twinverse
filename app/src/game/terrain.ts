@@ -130,82 +130,64 @@ export function generateWorld(seed: number): WorldData {
     return rnd / 0x7fffffff
   }
   const placed: { x: number; z: number }[] = []
-  const species = ['round', 'round', 'pine', 'tall'] as const
-  for (let attempt = 0; attempt < 1400 && placed.length < 24; attempt++) {
+  const put = (x: number, y: number, z: number, id: number) => {
+    if (!inBounds(x, y, z)) return
+    if (voxels[idx(x, y, z)] === 0) voxels[idx(x, y, z)] = id
+  }
+
+  for (let attempt = 0; attempt < 1600 && placed.length < 22; attempt++) {
     const x = 6 + Math.floor(rand() * (W - 12))
     const z = 6 + Math.floor(rand() * (D - 12))
     const h = heights[z * W + x]
     if (h <= seaLevel + 1) continue
     if (voxels[idx(x, h, z)] !== B.grass) continue
-    if (Math.hypot(x - cx, z - cz) < plateauR + 3) continue
-    if (placed.some((p) => Math.hypot(p.x - x, p.z - z) < 4.6)) continue
+    if (Math.hypot(x - cx, z - cz) < plateauR + 7) continue
+    if (placed.some((p) => Math.hypot(p.x - x, p.z - z) < 5.5)) continue
     placed.push({ x, z })
 
-    const kind = species[Math.floor(rand() * species.length)]
-    if (kind === 'pine') {
-      // A spruce: a slim trunk with stacked, shrinking skirts of needles.
-      const trunk = 6 + Math.floor(rand() * 3)
-      for (let t = 1; t <= trunk; t++) if (inBounds(x, h + t, z)) voxels[idx(x, h + t, z)] = B.log
-      for (let level = 0; level < 4; level++) {
-        const r = 2.6 - level * 0.55
-        const y = h + trunk - 3 + level
-        for (let ox = -Math.ceil(r); ox <= Math.ceil(r); ox++)
-          for (let oz = -Math.ceil(r); oz <= Math.ceil(r); oz++) {
-            if (Math.hypot(ox, oz) > r) continue
-            const tx = x + ox
-            const ty = y
-            const tz = z + oz
-            if (!inBounds(tx, ty, tz)) continue
-            if (voxels[idx(tx, ty, tz)] === 0) voxels[idx(tx, ty, tz)] = B.leavesTeal
+    const roll = rand()
+    if (roll > 0.74) {
+      // Spruce: stacked skirts that overlap, each one narrower than the last.
+      const trunk = 5 + Math.floor(rand() * 3)
+      for (let t = 1; t <= trunk; t++) put(x, h + t, z, B.log)
+      let radius = 2.5 + rand() * 0.6
+      let y = h + 2
+      while (radius > 0.9) {
+        for (let ox = -Math.ceil(radius); ox <= Math.ceil(radius); ox++)
+          for (let oz = -Math.ceil(radius); oz <= Math.ceil(radius); oz++) {
+            if (Math.hypot(ox, oz) > radius) continue
+            put(x + ox, y, z + oz, B.leavesTeal)
           }
+        y += 1
+        radius -= 0.45
       }
-      if (inBounds(x, h + trunk + 1, z) && voxels[idx(x, h + trunk + 1, z)] === 0) voxels[idx(x, h + trunk + 1, z)] = B.leavesTeal
+      put(x, y, z, B.leavesTeal)
+      put(x, y + 1, z, B.leavesTeal)
       continue
     }
 
-    if (kind === 'tall') {
-      // A slim pale tree, taller than the rest, with a small crown.
-      const trunk = 7 + Math.floor(rand() * 3)
-      for (let t = 1; t <= trunk; t++) if (inBounds(x, h + t, z)) voxels[idx(x, h + t, z)] = B.log
-      const top = h + trunk
-      const r = 1 + Math.floor(rand() * 2)
-      for (let ox = -r; ox <= r; ox++)
-        for (let oz = -r; oz <= r; oz++)
-          for (let oy = -1; oy <= r; oy++) {
-            if (Math.hypot(ox, oy * 1.3, oz) > r + 0.3) continue
-            const tx = x + ox
-            const ty = top + oy
-            const tz = z + oz
-            if (!inBounds(tx, ty, tz)) continue
-            if (voxels[idx(tx, ty, tz)] === 0) voxels[idx(tx, ty, tz)] = B.leavesWarm
-          }
-      continue
-    }
-
-    // A broad round tree, sized by chance so no two match exactly.
-    const trunk = 4 + Math.floor(rand() * 3)
-    for (let t = 1; t <= trunk; t++) if (inBounds(x, h + t, z)) voxels[idx(x, h + t, z)] = B.log
-    // a short collar of wood where the branches meet the trunk
-    for (const [ox, oz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-      if (rand() > 0.45 && inBounds(x + ox, h + trunk, z + oz) && voxels[idx(x + ox, h + trunk, z + oz)] === 0)
-        voxels[idx(x + ox, h + trunk, z + oz)] = B.log
-    }
-    const top = h + trunk
-    const r = 1.7 + rand() * 1.35
-    for (let ox = -Math.ceil(r); ox <= Math.ceil(r); ox++) {
-      for (let oz = -Math.ceil(r); oz <= Math.ceil(r); oz++) {
-        for (let oy = -1; oy <= Math.ceil(r); oy++) {
-          const dd = Math.hypot(ox, oy * 1.35, oz)
-          if (dd > r + 0.4) continue
-          if (ox === 0 && oz === 0 && oy <= 0) continue
-          const tx = x + ox
-          const ty = top + oy
-          const tz = z + oz
-          if (!inBounds(tx, ty, tz)) continue
-          if (voxels[idx(tx, ty, tz)] === 0) voxels[idx(tx, ty, tz)] = rand() > 0.72 ? B.leavesWarm : B.leaves
+    // A broad crown: a rounded ellipsoid that starts below the top of the trunk,
+    // so the leaves overlap the wood instead of perching on it.
+    const tall = roll < 0.22
+    const trunk = tall ? 5 + Math.floor(rand() * 2) : 3 + Math.floor(rand() * 2)
+    for (let t = 1; t <= trunk; t++) put(x, h + t, z, B.log)
+    const leaf = rand() > 0.62 ? B.leavesWarm : B.leaves
+    const rx = tall ? 1.9 + rand() * 0.5 : 2.5 + rand() * 0.9
+    const ry = tall ? 2.8 + rand() * 0.7 : 2.3 + rand() * 0.9
+    const cz2 = h + trunk + (tall ? 1.2 : 0.6)
+    const steps = Math.ceil(Math.max(rx, ry))
+    for (let oy = -Math.ceil(ry); oy <= Math.ceil(ry); oy++) {
+      for (let ox = -steps; ox <= steps; ox++) {
+        for (let oz = -steps; oz <= steps; oz++) {
+          const d = (ox * ox) / (rx * rx) + (oy * oy) / (ry * ry) + (oz * oz) / (rx * rx)
+          if (d > 1) continue
+          put(x + ox, Math.round(cz2 + oy), z + oz, leaf)
         }
       }
     }
+    // The crown always reaches the trunk: no gap between wood and leaves.
+    put(x, h + trunk, z, B.log)
+    put(x, h + trunk + 1, z, B.leaves)
   }
 
   // Boulders.
@@ -214,7 +196,7 @@ export function generateWorld(seed: number): WorldData {
     const z = 8 + Math.floor(rand() * (D - 16))
     const h = heights[z * W + x]
     if (h <= seaLevel + 1) continue
-    if (Math.hypot(x - cx, z - cz) < plateauR + 3) continue
+    if (Math.hypot(x - cx, z - cz) < plateauR + 7) continue
     const size = 1 + Math.floor(rand() * 2)
     for (let ox = -size; ox <= size; ox++)
       for (let oy = 0; oy <= size; oy++)

@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { Canvas } from '@react-three/fiber'
 import { Sky, Lights, Water, Lanterns } from './Sky'
 import { WorldMesh } from './WorldMesh'
+import { Flora } from './Flora'
 import { LocalPlayer, RemotePlayer } from './PlayerRig'
 import { PLAYERS, type PlayerId } from '../config'
 
@@ -22,6 +23,7 @@ export function Scene({ me }: { me: PlayerId }) {
       <Water />
       <Lanterns />
       <WorldMesh />
+      <Flora />
       <LocalPlayer cfg={PLAYERS[me]} />
       <RemotePlayer />
     </Canvas>

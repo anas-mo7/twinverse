@@ -119,18 +119,37 @@ export function Lanterns() {
     <group>
       {lanterns.map((l, i) => (
         <group key={i} position={[l.x, l.y, l.z]}>
-          <mesh position={[0, 0.38, 0]} scale={[1, 1.7, 1]}>
-            <octahedronGeometry args={[0.34, 0]} />
-            <meshStandardMaterial color="#b9a0ff" emissive="#7d4bff" emissiveIntensity={1.1} roughness={0.25} metalness={0.4} />
-          </mesh>
-          <mesh position={[0.26, 0.18, 0.06]} rotation={[0, 0.6, 0.35]} scale={[1, 1.4, 1]}>
-            <octahedronGeometry args={[0.17, 0]} />
-            <meshStandardMaterial color="#c9b4ff" emissive="#8b5cff" emissiveIntensity={0.9} roughness={0.3} />
-          </mesh>
-          <mesh position={[-0.22, 0.15, -0.05]} rotation={[0, -0.4, -0.3]} scale={[1, 1.3, 1]}>
-            <octahedronGeometry args={[0.14, 0]} />
-            <meshStandardMaterial color="#c9b4ff" emissive="#8b5cff" emissiveIntensity={0.9} roughness={0.3} />
-          </mesh>
+          {[
+            { r: 0.13, h: 0.62, pos: [0, 0.06, 0] as const, tilt: 0 },
+            { r: 0.09, h: 0.44, pos: [0.17, 0.03, 0.05] as const, tilt: 0.18 },
+            { r: 0.075, h: 0.34, pos: [-0.15, 0.02, -0.06] as const, tilt: -0.2 },
+            { r: 0.06, h: 0.26, pos: [0.05, 0.02, -0.16] as const, tilt: 0.32 },
+          ].map((shard, k) => (
+            <group key={k} position={shard.pos} rotation={[shard.tilt, k * 0.9, shard.tilt * 0.6]}>
+              <mesh position={[0, shard.h * 0.36, 0]}>
+                <cylinderGeometry args={[shard.r * 0.82, shard.r, shard.h * 0.72, 6, 1]} />
+                <meshStandardMaterial
+                  color="#bda6ff"
+                  emissive="#7a45e6"
+                  emissiveIntensity={0.85}
+                  roughness={0.18}
+                  metalness={0.45}
+                  flatShading
+                />
+              </mesh>
+              <mesh position={[0, shard.h * 0.72 + shard.h * 0.17, 0]}>
+                <coneGeometry args={[shard.r * 0.82, shard.h * 0.34, 6]} />
+                <meshStandardMaterial
+                  color="#d8c8ff"
+                  emissive="#9a6bff"
+                  emissiveIntensity={0.9}
+                  roughness={0.12}
+                  metalness={0.5}
+                  flatShading
+                />
+              </mesh>
+            </group>
+          ))}
           <sprite scale={[1.8, 1.8, 1]} position={[0, 0.4, 0]}>
             <spriteMaterial map={glow} transparent opacity={0.4} depthWrite={false} blending={THREE.AdditiveBlending} />
           </sprite>
