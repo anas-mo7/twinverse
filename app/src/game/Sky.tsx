@@ -4,24 +4,24 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { Stars, Sparkles } from '@react-three/drei'
 import { WORLD } from '../config'
 import { world } from './worldRuntime'
+import { DAY_LENGTH, sampleSky, skyPalette } from './dayNight'
 
-const HORIZON = '#7a5470'
+/** One clock for the whole world. Starts at dusk so the first look is warm. */
+let dayPhase = 0.63
 
-/** A smooth gradient dome. No texture seam, no horizon band: the colours blend
- *  continuously from zenith to below the waterline. */
 function skyMaterial() {
   return new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
     fog: false,
     uniforms: {
-      uTop: { value: new THREE.Color('#05040f') },
-      uMid: { value: new THREE.Color('#171334') },
-      uLow: { value: new THREE.Color('#3a2a4e') },
-      uHorizon: { value: new THREE.Color(HORIZON) },
-      uBottom: { value: new THREE.Color('#0d0a1c') },
+      uTop: { value: new THREE.Color(skyPalette.top) },
+      uMid: { value: new THREE.Color(skyPalette.mid) },
+      uLow: { value: new THREE.Color(skyPalette.low) },
+      uHorizon: { value: new THREE.Color(skyPalette.horizon) },
+      uBottom: { value: new THREE.Color(skyPalette.bottom) },
       uSunDir: { value: new THREE.Vector3(0.55, 0.12, -0.82).normalize() },
-      uSunColor: { value: new THREE.Color('#ffc58f') },
+      uSunColor: { value: new THREE.Color(skyPalette.sun) },
     },
     vertexShader: `
       varying vec3 vDir;
@@ -50,9 +50,9 @@ function skyMaterial() {
 export function Sky() {
   const { scene } = useThree()
   const mat = useMemo(skyMaterial, [])
+  const sunDir = useRef(new THREE.Vector3(0.55, 0.12, -0.82).normalize())
 
   useEffect(() => {
-    // Only reflections come from a map; the visible sky is the dome above.
     const c = document.createElement('canvas')
     c.width = 512
     c.height = 256
@@ -70,12 +70,30 @@ export function Sky() {
     scene.environment = tex
     scene.environmentIntensity = 0.6
     scene.background = null
-    scene.fog = new THREE.FogExp2(HORIZON, 0.0075)
+    scene.fog = new THREE.FogExp2(skyPalette.fog, 0.0075)
     return () => {
       scene.environment = null
       scene.fog = null
     }
   }, [scene])
+
+  useFrame((_, dt) => {
+    dayPhase = (dayPhase + dt / DAY_LENGTH) % 1
+    sampleSky(dayPhase, skyPalette)
+    const u = mat.uniforms
+    ;(u.uTop.value as THREE.Color).set(skyPalette.top)
+    ;(u.uMid.value as THREE.Color).set(skyPalette.mid)
+    ;(u.uLow.value as THREE.Color).set(skyPalette.low)
+    ;(u.uHorizon.value as THREE.Color).set(skyPalette.horizon)
+    ;(u.uBottom.value as THREE.Color).set(skyPalette.bottom)
+    ;(u.uSunColor.value as THREE.Color).set(skyPalette.sun)
+    // the sun swings from east to west across the day
+    const angle = (dayPhase - 0.25) * Math.PI * 2
+    sunDir.current.set(Math.cos(angle) * 0.9, Math.sin(angle), -0.55).normalize()
+    ;(u.uSunDir.value as THREE.Vector3).copy(sunDir.current)
+    const fog = scene.fog as THREE.FogExp2 | null
+    if (fog) fog.color.set(skyPalette.fog)
+  })
 
   return (
     <>
@@ -83,18 +101,30 @@ export function Sky() {
         <sphereGeometry args={[420, 32, 24]} />
       </mesh>
       <Stars radius={170} depth={80} count={2400} factor={5} saturation={0.35} fade speed={0.35} />
-      <Sparkles count={70} scale={[46, 14, 46]} position={[40, 18, 40]} size={2.4} speed={0.25} color="#ffe6b0" opacity={0.7} />
     </>
   )
 }
 
 export function Lights() {
+  const sun = useRef<THREE.DirectionalLight>(null)
+  const hemi = useRef<THREE.HemisphereLight>(null)
+
+  useFrame(() => {
+    if (sun.current) {
+      const angle = (dayPhase - 0.25) * Math.PI * 2
+      sun.current.position.set(Math.cos(angle) * 60, Math.max(4, Math.sin(angle) * 70), -35)
+      sun.current.intensity = skyPalette.sunIntensity
+      sun.current.color.set(skyPalette.sun)
+    }
+    if (hemi.current) hemi.current.intensity = skyPalette.hemi
+  })
+
   return (
     <>
-      <hemisphereLight args={['#a8bcff', '#33254a', 0.95]} />
-      <ambientLight intensity={0.25} color="#8ea0ff" />
-      <directionalLight position={[38, 44, 18]} intensity={2.6} color="#ffd9ae" />
-      <directionalLight position={[-24, 16, -28]} intensity={0.5} color="#7f8cff" />
+      <hemisphereLight ref={hemi} args={['#a8bcff', '#33254a', 0.95]} />
+      <ambientLight intensity={0.22} color="#8ea0ff" />
+      <directionalLight ref={sun} position={[38, 44, 18]} intensity={2.6} color="#ffd9ae" />
+      <directionalLight position={[-24, 16, -28]} intensity={0.45} color="#7f8cff" />
     </>
   )
 }
@@ -102,6 +132,8 @@ export function Lights() {
 /** Faceted crystal lanterns on the posts around the spawn plateau. */
 export function Lanterns() {
   const lanterns = world.data.lanterns
+  const lights = useRef<THREE.PointLight[]>([])
+  const sprites = useRef<THREE.Sprite[]>([])
   const glow = useMemo(() => {
     const c = document.createElement('canvas')
     c.width = c.height = 64
@@ -114,6 +146,11 @@ export function Lanterns() {
     ctx.fillRect(0, 0, 64, 64)
     return new THREE.CanvasTexture(c)
   }, [])
+
+  useFrame(() => {
+    lights.current.forEach((l) => l && (l.intensity = 11 * skyPalette.lantern + 1.2))
+    sprites.current.forEach((s) => s && (s.material.opacity = 0.25 + skyPalette.lantern * 0.4))
+  })
 
   return (
     <group>
@@ -150,10 +187,25 @@ export function Lanterns() {
               </mesh>
             </group>
           ))}
-          <sprite scale={[1.8, 1.8, 1]} position={[0, 0.4, 0]}>
+          <sprite
+            ref={(el) => {
+              if (el) sprites.current[i] = el
+            }}
+            scale={[1.8, 1.8, 1]}
+            position={[0, 0.4, 0]}
+          >
             <spriteMaterial map={glow} transparent opacity={0.4} depthWrite={false} blending={THREE.AdditiveBlending} />
           </sprite>
-          <pointLight position={[0, 0.4, 0]} intensity={11} distance={12} decay={2} color="#ffb46b" />
+          <pointLight
+            ref={(el) => {
+              if (el) lights.current[i] = el
+            }}
+            position={[0, 0.4, 0]}
+            intensity={11}
+            distance={12}
+            decay={2}
+            color="#ffb46b"
+          />
         </group>
       ))}
     </group>
@@ -198,33 +250,13 @@ function waveTexture(seed: number) {
 }
 
 export function Water() {
-  const { map, sparkle } = useMemo(() => {
-    const m = waveTexture(7)
-    const s = waveTexture(31)
-    return { map: m, sparkle: s }
-  }, [])
-
+  const { map, sparkle } = useMemo(() => ({ map: waveTexture(7), sparkle: waveTexture(31) }), [])
   const base = useMemo(
-    () =>
-      new THREE.MeshStandardMaterial({
-        map,
-        color: '#4f93bd',
-        roughness: 0.16,
-        metalness: 0.45,
-        envMapIntensity: 1.1,
-      }),
+    () => new THREE.MeshStandardMaterial({ map, color: '#4f93bd', roughness: 0.16, metalness: 0.45, envMapIntensity: 1.1 }),
     [map],
   )
-
   const sheen = useMemo(
-    () =>
-      new THREE.MeshBasicMaterial({
-        map: sparkle,
-        transparent: true,
-        opacity: 0.18,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      }),
+    () => new THREE.MeshBasicMaterial({ map: sparkle, transparent: true, opacity: 0.18, depthWrite: false, blending: THREE.AdditiveBlending }),
     [sparkle],
   )
 
@@ -247,3 +279,167 @@ export function Water() {
     </group>
   )
 }
+
+/** A sheet of falling water with a scrolling streak texture and foam at the foot. */
+export function Waterfall() {
+  const wf = world.data.waterfall
+  const streak = useMemo(() => {
+    const c = document.createElement('canvas')
+    c.width = 64
+    c.height = 256
+    const ctx = c.getContext('2d')!
+    const g = ctx.createLinearGradient(0, 0, 0, 256)
+    g.addColorStop(0, 'rgba(190,230,255,0.85)')
+    g.addColorStop(1, 'rgba(255,255,255,0.95)')
+    ctx.fillStyle = g
+    ctx.fillRect(0, 0, 64, 256)
+    for (let i = 0; i < 120; i++) {
+      const x = Math.random() * 64
+      const y = Math.random() * 256
+      const h = 20 + Math.random() * 90
+      ctx.strokeStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.9)' : 'rgba(150,205,240,0.7)'
+      ctx.lineWidth = 1 + Math.random() * 2
+      ctx.beginPath()
+      ctx.moveTo(x, y)
+      ctx.lineTo(x + (Math.random() - 0.5) * 4, y + h)
+      ctx.stroke()
+    }
+    const tex = new THREE.CanvasTexture(c)
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping
+    tex.repeat.set(1.4, 1.6)
+    tex.colorSpace = THREE.SRGBColorSpace
+    return tex
+  }, [])
+
+  const foam = useMemo(() => {
+    const c = document.createElement('canvas')
+    c.width = c.height = 64
+    const ctx = c.getContext('2d')!
+    const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32)
+    g.addColorStop(0, 'rgba(255,255,255,0.9)')
+    g.addColorStop(1, 'rgba(200,235,255,0)')
+    ctx.fillStyle = g
+    ctx.fillRect(0, 0, 64, 64)
+    return new THREE.CanvasTexture(c)
+  }, [])
+
+  useFrame((_, dt) => {
+    streak.offset.y -= dt * 0.9
+  })
+
+  if (!wf) return null
+  const height = Math.max(2, wf.top - wf.bottom)
+  const midY = (wf.top + wf.bottom) / 2
+
+  return (
+    <group position={[wf.x, midY, wf.z]} rotation={[0, -wf.angle + Math.PI / 2, 0]}>
+      <mesh>
+        <planeGeometry args={[2.4, height]} />
+        <meshStandardMaterial
+          map={streak}
+          transparent
+          opacity={0.82}
+          roughness={0.15}
+          metalness={0.2}
+          side={THREE.DoubleSide}
+          depthWrite={false}
+          color="#cfeaff"
+        />
+      </mesh>
+      <sprite position={[0, -height / 2, 0]} scale={[3.4, 2, 1]}>
+        <spriteMaterial map={foam} transparent opacity={0.75} depthWrite={false} blending={THREE.AdditiveBlending} />
+      </sprite>
+    </group>
+  )
+}
+
+/** Fireflies that only really show at night. */
+export function Fireflies() {
+  const group = useRef<THREE.Points>(null)
+  const { geometry, material } = useMemo(() => {
+    const count = 90
+    const positions = new Float32Array(count * 3)
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2
+      const r = 6 + Math.random() * 22
+      positions[i * 3] = WORLD.W / 2 + Math.cos(a) * r
+      positions[i * 3 + 1] = 16.6 + Math.random() * 2.6
+      positions[i * 3 + 2] = WORLD.D / 2 + Math.sin(a) * r
+    }
+    const geo = new THREE.BufferGeometry()
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3))
+    const c = document.createElement('canvas')
+    c.width = c.height = 32
+    const ctx = c.getContext('2d')!
+    const g = ctx.createRadialGradient(16, 16, 0, 16, 16, 16)
+    g.addColorStop(0, 'rgba(255,240,180,1)')
+    g.addColorStop(1, 'rgba(255,200,90,0)')
+    ctx.fillStyle = g
+    ctx.fillRect(0, 0, 32, 32)
+    const mat = new THREE.PointsMaterial({
+      size: 0.55,
+      map: new THREE.CanvasTexture(c),
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      opacity: 0.9,
+    })
+    return { geometry: geo, material: mat }
+  }, [])
+
+  useFrame((state) => {
+    if (!group.current) return
+    material.opacity = 0.15 + skyPalette.lantern * 0.85
+    group.current.rotation.y = state.clock.elapsedTime * 0.02
+    group.current.position.y = Math.sin(state.clock.elapsedTime * 0.35) * 0.5
+  })
+
+  return <points ref={group} geometry={geometry} material={material} />
+}
+
+/** Boulders built from real rock shapes rather than stacked cubes. */
+export function Rocks() {
+  const rocks = useMemo(() => {
+    const out: { x: number; y: number; z: number; s: number; rot: number }[] = []
+    let seed = 4242
+    const rnd = () => {
+      seed = (seed * 16807) % 2147483647
+      return seed / 2147483647
+    }
+    const { heights, voxels } = world.data
+    for (let i = 0; i < 60 && out.length < 16; i++) {
+      const x = 6 + Math.floor(rnd() * (WORLD.W - 12))
+      const z = 6 + Math.floor(rnd() * (WORLD.D - 12))
+      const h = heights[z * WORLD.W + x]
+      if (h <= WORLD.seaLevel + 1) continue
+      const id = voxels[(h * WORLD.D + z) * WORLD.W + x]
+      if (id !== 1 && id !== 13) continue
+      if (out.some((r) => Math.hypot(r.x - x, r.z - z) < 6)) continue
+      out.push({ x: x + 0.5, y: h + 1, z: z + 0.5, s: 0.5 + rnd() * 0.7, rot: rnd() * Math.PI })
+    }
+    return out
+  }, [])
+
+  return (
+    <group>
+      {rocks.map((r, i) => (
+        <group key={i} position={[r.x, r.y, r.z]} rotation={[0, r.rot, 0]} scale={[r.s * 1.3, r.s, r.s * 1.15]}>
+          <mesh position={[0, 0.18, 0]} rotation={[0.2, 0.4, 0.1]}>
+            <icosahedronGeometry args={[0.75, 0]} />
+            <meshStandardMaterial color="#8a8f9c" roughness={0.92} metalness={0.04} flatShading />
+          </mesh>
+          <mesh position={[0.35, 0.1, 0.2]} rotation={[0.4, 0.9, 0.2]}>
+            <icosahedronGeometry args={[0.42, 0]} />
+            <meshStandardMaterial color="#7d838f" roughness={0.95} flatShading />
+          </mesh>
+          <mesh position={[0, 0.5, 0]} scale={[1, 0.35, 1]}>
+            <icosahedronGeometry args={[0.62, 0]} />
+            <meshStandardMaterial color="#6f8a63" roughness={0.95} flatShading />
+          </mesh>
+        </group>
+      ))}
+    </group>
+  )
+}
+
+export { Sparkles }

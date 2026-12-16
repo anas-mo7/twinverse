@@ -12,3 +12,6 @@ export const controls = {
   /** Screen-space tap waiting to be resolved into a place/break action. */
   tap: null as { x: number; y: number; mode: 'build' | 'break' } | null,
 }
+
+// exposed so a screenshot pass can frame the island without touching a finger
+;(window as unknown as { __tvControls?: typeof controls }).__tvControls = controls

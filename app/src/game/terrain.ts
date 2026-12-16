@@ -45,11 +45,20 @@ export interface Lantern {
   z: number
 }
 
+export interface Waterfall {
+  x: number
+  z: number
+  top: number
+  bottom: number
+  angle: number
+}
+
 export interface WorldData {
   voxels: Uint8Array
   heights: Int16Array
   spawn: { x: number; y: number; z: number }
   lanterns: Lantern[]
+  waterfall: Waterfall | null
 }
 
 export const idx = (x: number, y: number, z: number) => (y * D + z) * W + x
@@ -213,6 +222,7 @@ export function generateWorld(seed: number): WorldData {
 
   // A stream: carved from the plateau rim out to the sea, with a waterfall where
   // the ground drops away.
+  let waterfall: Waterfall | null = null
   {
     const a0 = 2.42
     let prevH = -1
@@ -233,6 +243,7 @@ export function generateWorld(seed: number): WorldData {
         if (prevH > h + 1) {
           // a fall: fill the drop with water
           for (let y = h + 1; y <= prevH; y++) voxels[idx(x, y, z)] = B.water
+          if (!waterfall) waterfall = { x: x + 0.5, z: z + 0.5, top: prevH + 1, bottom: h + 1, angle: a0 }
         }
         prevH = h
       }
@@ -253,7 +264,7 @@ export function generateWorld(seed: number): WorldData {
   }
 
   const spawnY = heights[Math.round(cz) * W + Math.round(cx)] + 1
-  return { voxels, heights, spawn: { x: cx + 0.5, y: spawnY + 0.2, z: cz + 0.5 }, lanterns }
+  return { voxels, heights, spawn: { x: cx + 0.5, y: spawnY + 0.2, z: cz + 0.5 }, lanterns, waterfall }
 }
 
 export function isSolidBlock(id: number) {
