@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { Canvas } from '@react-three/fiber'
-import { Sky, Lights, Water } from './Sky'
+import { Sky, Lights, Water, Lanterns } from './Sky'
 import { WorldMesh } from './WorldMesh'
 import { LocalPlayer, RemotePlayer } from './PlayerRig'
 import { PLAYERS, type PlayerId } from '../config'
@@ -9,7 +9,7 @@ export function Scene({ me }: { me: PlayerId }) {
   return (
     <Canvas
       dpr={[1, 1.8]}
-      camera={{ position: [46, 26, 54], fov: 52, near: 0.1, far: 400 }}
+      camera={{ position: [46, 26, 54], fov: 52, near: 0.1, far: 2000 }}
       gl={{ antialias: true, powerPreference: 'high-performance' }}
       onCreated={({ gl }) => {
         gl.setClearColor('#08060f')
@@ -20,6 +20,7 @@ export function Scene({ me }: { me: PlayerId }) {
       <Sky />
       <Lights />
       <Water />
+      <Lanterns />
       <WorldMesh />
       <LocalPlayer cfg={PLAYERS[me]} />
       <RemotePlayer />

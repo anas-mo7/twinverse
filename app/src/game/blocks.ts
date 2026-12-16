@@ -7,8 +7,9 @@ import * as THREE from 'three'
 
 export const TILE = 32
 const COLS = 4
-const ROWS = 4
-const SIZE = TILE * COLS
+const ROWS = 8
+const SIZE_W = TILE * COLS
+const SIZE_H = TILE * ROWS
 
 export const T = {
   grassTop: 0,
@@ -27,6 +28,10 @@ export const T = {
   brick: 13,
   water: 14,
   snow: 15,
+  leavesWarm: 16,
+  leavesTeal: 17,
+  gem: 18,
+  stoneMoss: 19,
 }
 
 function rng(seed: number) {
@@ -174,7 +179,7 @@ function drawTile(ctx: CanvasRenderingContext2D, id: number) {
       break
     }
     case T.leaves: {
-      base(ctx, x, y, '#2f7a3d')
+      base(ctx, x, y, '#22592f')
       noise(ctx, x, y, 22, 0.3, 1)
       for (let i = 0; i < 70; i++) {
         const px = x + r() * TILE
@@ -219,29 +224,38 @@ function drawTile(ctx: CanvasRenderingContext2D, id: number) {
       break
     }
     case T.crystal: {
-      base(ctx, x, y, '#5a2fa8')
-      const facets = [
-        ['#8b5cff', 0, 0, 16, 32],
-        ['#c9a6ff', 16, 0, 16, 16],
-        ['#6b3bd0', 16, 16, 16, 16],
-      ] as const
-      facets.forEach(([c, fx, fy, fw, fh]) => {
-        ctx.fillStyle = c
+      base(ctx, x, y, '#2c1650')
+      // a cluster of tall facets, each with its own light and dark side
+      const facets: [number, number, number, number, string, string][] = [
+        [4, 26, 10, 6, '#8f5cff', '#5a2fa8'],
+        [14, 30, 9, 2, '#b98bff', '#6b3bd0'],
+        [23, 26, 8, 6, '#7a45e0', '#4a2585'],
+        [8, 18, 12, 8, '#a678ff', '#5f33b8'],
+        [20, 16, 11, 10, '#8b5cff', '#54299c'],
+      ]
+      facets.forEach(([fx, fy, fw, fh, light, dark]) => {
+        ctx.fillStyle = light
         ctx.beginPath()
-        ctx.moveTo(x + fx, y + fy + fh)
-        ctx.lineTo(x + fx + fw / 2, y + fy)
+        ctx.moveTo(x + fx + fw / 2, y + fy - 6)
         ctx.lineTo(x + fx + fw, y + fy + fh)
+        ctx.lineTo(x + fx, y + fy + fh)
         ctx.closePath()
         ctx.fill()
+        ctx.fillStyle = dark
+        ctx.beginPath()
+        ctx.moveTo(x + fx + fw / 2, y + fy - 6)
+        ctx.lineTo(x + fx, y + fy + fh)
+        ctx.lineTo(x + fx + fw * 0.45, y + fy + fh)
+        ctx.closePath()
+        ctx.fill()
+        ctx.strokeStyle = 'rgba(240,225,255,0.55)'
+        ctx.lineWidth = 0.7
+        ctx.beginPath()
+        ctx.moveTo(x + fx + fw / 2, y + fy - 6)
+        ctx.lineTo(x + fx + fw / 2, y + fy + fh)
+        ctx.stroke()
       })
-      noise(ctx, x, y, 24, 0.2, 0.7)
-      ctx.strokeStyle = 'rgba(230,215,255,0.8)'
-      ctx.lineWidth = 1
-      ctx.beginPath()
-      ctx.moveTo(x + 8, y + 30)
-      ctx.lineTo(x + 16, y + 4)
-      ctx.lineTo(x + 24, y + 30)
-      ctx.stroke()
+      noise(ctx, x, y, 24, 0.12, 0.5)
       break
     }
     case T.heart: {
@@ -304,6 +318,50 @@ function drawTile(ctx: CanvasRenderingContext2D, id: number) {
       noise(ctx, x, y, 29, 0.08, 0.9)
       break
     }
+    case T.leavesWarm: {
+      base(ctx, x, y, '#5c8a2f')
+      noise(ctx, x, y, 41, 0.24, 1)
+      for (let i = 0; i < 90; i++) {
+        const px = x + r() * TILE
+        const py = y + r() * TILE
+        ctx.fillStyle = r() > 0.5 ? 'rgba(150,190,70,0.7)' : 'rgba(52,86,26,0.75)'
+        ctx.beginPath()
+        ctx.ellipse(px, py, 1.4 + r() * 2, 1 + r() * 1.4, r() * Math.PI, 0, Math.PI * 2)
+        ctx.fill()
+      }
+      break
+    }
+    case T.leavesTeal: {
+      base(ctx, x, y, '#1f6b5e')
+      noise(ctx, x, y, 42, 0.24, 1)
+      for (let i = 0; i < 90; i++) {
+        const px = x + r() * TILE
+        const py = y + r() * TILE
+        ctx.fillStyle = r() > 0.5 ? 'rgba(64,150,120,0.7)' : 'rgba(12,56,50,0.75)'
+        ctx.beginPath()
+        ctx.ellipse(px, py, 1.4 + r() * 2, 1 + r() * 1.4, r() * Math.PI, 0, Math.PI * 2)
+        ctx.fill()
+      }
+      break
+    }
+    case T.gem: {
+      base(ctx, x, y, '#3a1d63')
+      noise(ctx, x, y, 43, 0.1, 0.4)
+      break
+    }
+    case T.stoneMoss: {
+      base(ctx, x, y, '#7f8a7a')
+      noise(ctx, x, y, 44, 0.2, 0.9)
+      for (let i = 0; i < 26; i++) {
+        const px = x + r() * TILE
+        const py = y + r() * TILE
+        ctx.fillStyle = 'rgba(76,132,72,0.55)'
+        ctx.beginPath()
+        ctx.ellipse(px, py, 1.6 + r() * 3, 1.2 + r() * 2, r() * Math.PI, 0, Math.PI * 2)
+        ctx.fill()
+      }
+      break
+    }
   }
 }
 
@@ -312,8 +370,8 @@ let atlasTexture: THREE.CanvasTexture | null = null
 export function getAtlas(): THREE.CanvasTexture {
   if (atlasTexture) return atlasTexture
   const canvas = document.createElement('canvas')
-  canvas.width = SIZE
-  canvas.height = SIZE
+  canvas.width = SIZE_W
+  canvas.height = SIZE_H
   const ctx = canvas.getContext('2d')!
   for (let i = 0; i < COLS * ROWS; i++) drawTile(ctx, i)
   const tex = new THREE.CanvasTexture(canvas)
@@ -357,6 +415,9 @@ export const B = {
   path: 11,
   brick: 12,
   snow: 13,
+  leavesWarm: 14,
+  leavesTeal: 15,
+  mossStone: 16,
 } as const
 
 export const BLOCKS: Record<number, BlockDef> = {
@@ -373,6 +434,9 @@ export const BLOCKS: Record<number, BlockDef> = {
   11: { id: 11, key: 'path', name: 'حجر ماشي', top: T.path, side: T.path, bottom: T.stone, solid: true, tintJitter: 0.05 },
   12: { id: 12, key: 'brick', name: 'طوب', top: T.brick, side: T.brick, bottom: T.brick, solid: true, tintJitter: 0.04 },
   13: { id: 13, key: 'snow', name: 'تلج', top: T.snow, side: T.snow, bottom: T.snow, solid: true, tintJitter: 0.02 },
+  14: { id: 14, key: 'leavesWarm', name: 'ورق', top: T.leavesWarm, side: T.leavesWarm, bottom: T.leavesWarm, solid: true, tintJitter: 0.07 },
+  15: { id: 15, key: 'leavesTeal', name: 'ورق', top: T.leavesTeal, side: T.leavesTeal, bottom: T.leavesTeal, solid: true, tintJitter: 0.07 },
+  16: { id: 16, key: 'mossStone', name: 'حجر طحلب', top: T.stoneMoss, side: T.stoneMoss, bottom: T.stone, solid: true, tintJitter: 0.05 },
 }
 
 export const HOTBAR = [B.grass, B.stone, B.planks, B.log, B.glass, B.crystal, B.heart, B.brick]
@@ -393,7 +457,7 @@ export function blockGeometry(id: number): THREE.BufferGeometry {
     const cy = Math.floor(tile / COLS) / ROWS
     const w = 1 / COLS
     const h = 1 / ROWS
-    const pad = 0.5 / SIZE
+    const pad = 0.5 / SIZE_W
     for (let v = 0; v < 4; v++) {
       const i = f * 4 + v
       const u = uv.getX(i)
@@ -469,6 +533,12 @@ export function blockColor(id: number): string {
       return '#8d8f9a'
     case B.snow:
       return '#eef4ff'
+    case B.leavesWarm:
+      return '#5c8a2f'
+    case B.leavesTeal:
+      return '#1f6b5e'
+    case B.mossStone:
+      return '#7f8a7a'
     default:
       return '#888'
   }
