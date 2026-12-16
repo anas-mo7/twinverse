@@ -181,6 +181,8 @@ export function generateWorld(seed: number): WorldData {
         for (let oz = -steps; oz <= steps; oz++) {
           const d = (ox * ox) / (rx * rx) + (oy * oy) / (ry * ry) + (oz * oz) / (rx * rx)
           if (d > 1) continue
+          // trim the corners of each layer so the crown steps like a sphere
+          if (Math.abs(ox) + Math.abs(oz) > rx * 1.45) continue
           put(x + ox, Math.round(cz2 + oy), z + oz, leaf)
         }
       }
@@ -207,6 +209,34 @@ export function generateWorld(seed: number): WorldData {
           const bz = z + oz
           if (inBounds(bx, by, bz) && voxels[idx(bx, by, bz)] === 0) voxels[idx(bx, by, bz)] = by > h ? B.mossStone : B.stone
         }
+  }
+
+  // A stream: carved from the plateau rim out to the sea, with a waterfall where
+  // the ground drops away.
+  {
+    const a0 = 2.42
+    let prevH = -1
+    for (let r = plateauR - 1; r < 46; r += 0.8) {
+      const wobble = Math.sin(r * 0.55) * 1.1
+      const bx = Math.round(cx + Math.cos(a0) * r + Math.cos(a0 + Math.PI / 2) * wobble)
+      const bz = Math.round(cz + Math.sin(a0) * r + Math.sin(a0 + Math.PI / 2) * wobble)
+      for (let w = 0; w < 2; w++) {
+        const x = bx + (w === 0 ? 0 : Math.round(Math.cos(a0 + Math.PI / 2)))
+        const z = bz + (w === 0 ? 0 : Math.round(Math.sin(a0 + Math.PI / 2)))
+        if (!inBounds(x, 2, z)) continue
+        const h = heights[z * W + x]
+        if (h <= seaLevel) continue
+        // clear anything above the channel and lay water in the top block
+        for (let y = h + 1; y < Math.min(h + 7, H); y++) voxels[idx(x, y, z)] = 0
+        voxels[idx(x, h, z)] = B.water
+        voxels[idx(x, h - 1, z)] = h - 1 <= seaLevel + 1 ? B.sand : B.stone
+        if (prevH > h + 1) {
+          // a fall: fill the drop with water
+          for (let y = h + 1; y <= prevH; y++) voxels[idx(x, y, z)] = B.water
+        }
+        prevH = h
+      }
+    }
   }
 
   // Lantern posts around the plateau: a log post, a glowing crystal on top.

@@ -94,12 +94,12 @@ function drawTile(ctx: CanvasRenderingContext2D, id: number) {
 
   switch (id) {
     case T.grassTop: {
-      base(ctx, x, y, '#4e9a4b')
+      base(ctx, x, y, '#5d8f57')
       noise(ctx, x, y, 11, 0.22, 0.9)
       for (let i = 0; i < 90; i++) {
         const px = x + r() * TILE
         const py = y + r() * TILE
-        ctx.strokeStyle = r() > 0.5 ? '#5fb45a' : '#3d7d3c'
+        ctx.strokeStyle = r() > 0.5 ? '#6ba365' : '#487a44'
         ctx.lineWidth = 1
         ctx.beginPath()
         ctx.moveTo(px, py)
@@ -112,7 +112,7 @@ function drawTile(ctx: CanvasRenderingContext2D, id: number) {
       base(ctx, x, y, '#7a5236')
       noise(ctx, x, y, 12, 0.2, 0.8)
       // grass lip over dirt
-      ctx.fillStyle = '#4e9a4b'
+      ctx.fillStyle = '#5d8f57'
       ctx.fillRect(x, y, TILE, 9)
       ctx.fillStyle = '#3d7d3c'
       for (let i = 0; i < TILE; i += 3) {
@@ -188,6 +188,19 @@ function drawTile(ctx: CanvasRenderingContext2D, id: number) {
         ctx.beginPath()
         ctx.ellipse(px, py, 1.6 + r() * 2.2, 1.2 + r() * 1.6, r() * Math.PI, 0, Math.PI * 2)
         ctx.fill()
+      }
+      // punch gaps so the crown has a broken silhouette
+      const gaps = rng(77)
+      for (let i = 0; i < 34; i++) {
+        const px = x + gaps() * TILE
+        const py = y + gaps() * TILE
+        const rad = 1.2 + gaps() * 3.4
+        ctx.save()
+        ctx.globalCompositeOperation = 'destination-out'
+        ctx.beginPath()
+        ctx.arc(px, py, rad, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.restore()
       }
       break
     }
@@ -319,6 +332,7 @@ function drawTile(ctx: CanvasRenderingContext2D, id: number) {
       break
     }
     case T.leavesWarm: {
+      ctx.clearRect(x, y, TILE, TILE)
       base(ctx, x, y, '#5c8a2f')
       noise(ctx, x, y, 41, 0.24, 1)
       for (let i = 0; i < 58; i++) {
@@ -329,9 +343,19 @@ function drawTile(ctx: CanvasRenderingContext2D, id: number) {
         ctx.ellipse(px, py, 1.4 + r() * 2, 1 + r() * 1.4, r() * Math.PI, 0, Math.PI * 2)
         ctx.fill()
       }
+      const gaps = rng(78)
+      for (let i = 0; i < 34; i++) {
+        ctx.save()
+        ctx.globalCompositeOperation = 'destination-out'
+        ctx.beginPath()
+        ctx.arc(x + gaps() * TILE, y + gaps() * TILE, 1.2 + gaps() * 3.4, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.restore()
+      }
       break
     }
     case T.leavesTeal: {
+      ctx.clearRect(x, y, TILE, TILE)
       base(ctx, x, y, '#1f6b5e')
       noise(ctx, x, y, 42, 0.24, 1)
       for (let i = 0; i < 58; i++) {
@@ -341,6 +365,15 @@ function drawTile(ctx: CanvasRenderingContext2D, id: number) {
         ctx.beginPath()
         ctx.ellipse(px, py, 1.4 + r() * 2, 1 + r() * 1.4, r() * Math.PI, 0, Math.PI * 2)
         ctx.fill()
+      }
+      const gaps = rng(79)
+      for (let i = 0; i < 34; i++) {
+        ctx.save()
+        ctx.globalCompositeOperation = 'destination-out'
+        ctx.beginPath()
+        ctx.arc(x + gaps() * TILE, y + gaps() * TILE, 1.2 + gaps() * 3.4, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.restore()
       }
       break
     }
@@ -396,6 +429,8 @@ export interface BlockDef {
   bottom: number
   glow?: boolean
   glass?: boolean
+  water?: boolean
+  cutout?: boolean
   solid: boolean
   tintJitter: number
 }
@@ -415,9 +450,10 @@ export const B = {
   path: 11,
   brick: 12,
   snow: 13,
-  leavesWarm: 14,
-  leavesTeal: 15,
-  mossStone: 16,
+  water: 14,
+  leavesWarm: 15,
+  leavesTeal: 16,
+  mossStone: 17,
 } as const
 
 export const BLOCKS: Record<number, BlockDef> = {
@@ -426,17 +462,18 @@ export const BLOCKS: Record<number, BlockDef> = {
   3: { id: 3, key: 'stone', name: 'حجر', top: T.stone, side: T.stone, bottom: T.stone, solid: true, tintJitter: 0.05 },
   4: { id: 4, key: 'sand', name: 'رمل', top: T.sand, side: T.sand, bottom: T.sand, solid: true, tintJitter: 0.04 },
   5: { id: 5, key: 'log', name: 'خشب', top: T.logTop, side: T.logSide, bottom: T.logTop, solid: true, tintJitter: 0.04 },
-  6: { id: 6, key: 'leaves', name: 'ورق', top: T.leaves, side: T.leaves, bottom: T.leaves, solid: true, tintJitter: 0.08 },
+  6: { id: 6, key: 'leaves', name: 'ورق', top: T.leaves, side: T.leaves, bottom: T.leaves, solid: true, cutout: true, tintJitter: 0.08 },
   7: { id: 7, key: 'planks', name: 'ألواح', top: T.planks, side: T.planks, bottom: T.planks, solid: true, tintJitter: 0.03 },
   8: { id: 8, key: 'glass', name: 'إزاز', top: T.glass, side: T.glass, bottom: T.glass, solid: true, glass: true, tintJitter: 0 },
   9: { id: 9, key: 'crystal', name: 'كريستال', top: T.crystal, side: T.crystal, bottom: T.crystal, solid: true, glow: true, tintJitter: 0 },
   10: { id: 10, key: 'heart', name: 'قلب', top: T.heart, side: T.heart, bottom: T.heart, solid: true, glow: true, tintJitter: 0 },
   11: { id: 11, key: 'path', name: 'حجر ماشي', top: T.path, side: T.path, bottom: T.stone, solid: true, tintJitter: 0.05 },
   12: { id: 12, key: 'brick', name: 'طوب', top: T.brick, side: T.brick, bottom: T.brick, solid: true, tintJitter: 0.04 },
+  14: { id: 14, key: 'water', name: 'مية', top: T.water, side: T.water, bottom: T.water, solid: false, water: true, tintJitter: 0 },
   13: { id: 13, key: 'snow', name: 'تلج', top: T.snow, side: T.snow, bottom: T.snow, solid: true, tintJitter: 0.02 },
-  14: { id: 14, key: 'leavesWarm', name: 'ورق', top: T.leavesWarm, side: T.leavesWarm, bottom: T.leavesWarm, solid: true, tintJitter: 0.07 },
-  15: { id: 15, key: 'leavesTeal', name: 'ورق', top: T.leavesTeal, side: T.leavesTeal, bottom: T.leavesTeal, solid: true, tintJitter: 0.07 },
-  16: { id: 16, key: 'mossStone', name: 'حجر طحلب', top: T.stoneMoss, side: T.stoneMoss, bottom: T.stone, solid: true, tintJitter: 0.05 },
+  15: { id: 15, key: 'leavesWarm', name: 'ورق', top: T.leavesWarm, side: T.leavesWarm, bottom: T.leavesWarm, solid: true, cutout: true, tintJitter: 0.07 },
+  16: { id: 16, key: 'leavesTeal', name: 'ورق', top: T.leavesTeal, side: T.leavesTeal, bottom: T.leavesTeal, solid: true, cutout: true, tintJitter: 0.07 },
+  17: { id: 17, key: 'mossStone', name: 'حجر طحلب', top: T.stoneMoss, side: T.stoneMoss, bottom: T.stone, solid: true, tintJitter: 0.05 },
 }
 
 export const HOTBAR = [B.grass, B.stone, B.planks, B.log, B.glass, B.crystal, B.heart, B.brick]
@@ -470,7 +507,13 @@ export function blockGeometry(id: number): THREE.BufferGeometry {
   return g
 }
 
-let materials: { base: THREE.MeshStandardMaterial; glow: THREE.MeshStandardMaterial; glass: THREE.MeshStandardMaterial } | null = null
+let materials: {
+  base: THREE.MeshStandardMaterial
+  glow: THREE.MeshStandardMaterial
+  glass: THREE.MeshStandardMaterial
+  water: THREE.MeshStandardMaterial
+  cutout: THREE.MeshStandardMaterial
+} | null = null
 
 export function getMaterials() {
   if (materials) return materials
@@ -493,6 +536,22 @@ export function getMaterials() {
       metalness: 0.2,
       depthWrite: false,
     }),
+    cutout: new THREE.MeshStandardMaterial({
+      map: atlas,
+      alphaTest: 0.45,
+      side: THREE.DoubleSide,
+      roughness: 0.9,
+      metalness: 0,
+    }),
+    water: new THREE.MeshStandardMaterial({
+      map: atlas,
+      color: '#6fb4d8',
+      transparent: true,
+      opacity: 0.72,
+      roughness: 0.08,
+      metalness: 0.35,
+      depthWrite: false,
+    }),
   }
   return materials
 }
@@ -500,6 +559,8 @@ export function getMaterials() {
 export function materialFor(id: number) {
   const def = BLOCKS[id]
   const m = getMaterials()
+  if (def.cutout) return m.cutout
+  if (def.water) return m.water
   if (def.glass) return m.glass
   if (def.glow) return m.glow
   return m.base
@@ -539,6 +600,8 @@ export function blockColor(id: number): string {
       return '#1f6b5e'
     case B.mossStone:
       return '#7f8a7a'
+    case B.water:
+      return '#4f93bd'
     default:
       return '#888'
   }
