@@ -159,6 +159,8 @@ class Net {
   }
 
   private markPeer(id: string, player?: PlayerId) {
+    // A message that does not name its player can never make someone "present".
+    if (!player) return
     this.peerId = id
     this.peerSeen = Date.now()
     const patch: Record<string, unknown> = {}
