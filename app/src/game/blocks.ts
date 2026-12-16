@@ -1,0 +1,477 @@
+import * as THREE from 'three'
+
+// ---------------------------------------------------------------------------
+// Procedural texture atlas. Every block face is drawn on a canvas: noise,
+// grain, cracks and highlights, so no surface is a flat colour.
+// ---------------------------------------------------------------------------
+
+export const TILE = 32
+const COLS = 4
+const ROWS = 4
+const SIZE = TILE * COLS
+
+export const T = {
+  grassTop: 0,
+  grassSide: 1,
+  dirt: 2,
+  stone: 3,
+  sand: 4,
+  logSide: 5,
+  logTop: 6,
+  leaves: 7,
+  planks: 8,
+  glass: 9,
+  crystal: 10,
+  heart: 11,
+  path: 12,
+  brick: 13,
+  water: 14,
+  snow: 15,
+}
+
+function rng(seed: number) {
+  let s = seed >>> 0
+  return () => {
+    s ^= s << 13
+    s ^= s >>> 17
+    s ^= s << 5
+    s >>>= 0
+    return s / 4294967296
+  }
+}
+
+function shade(hex: string, amount: number) {
+  const c = new THREE.Color(hex)
+  const hsl = { h: 0, s: 0, l: 0 }
+  c.getHSL(hsl)
+  c.setHSL(hsl.h, hsl.s, Math.max(0, Math.min(1, hsl.l + amount)))
+  return `#${c.getHexString()}`
+}
+
+function base(ctx: CanvasRenderingContext2D, x: number, y: number, color: string) {
+  ctx.fillStyle = color
+  ctx.fillRect(x, y, TILE, TILE)
+}
+
+function noise(ctx: CanvasRenderingContext2D, x: number, y: number, seed: number, amount = 0.16, density = 0.55) {
+  const r = rng(seed)
+  const img = ctx.getImageData(x, y, TILE, TILE)
+  for (let i = 0; i < img.data.length; i += 4) {
+    if (r() > density) continue
+    const d = (r() - 0.5) * 255 * amount
+    img.data[i] = Math.max(0, Math.min(255, img.data[i] + d))
+    img.data[i + 1] = Math.max(0, Math.min(255, img.data[i + 1] + d))
+    img.data[i + 2] = Math.max(0, Math.min(255, img.data[i + 2] + d))
+  }
+  ctx.putImageData(img, x, y)
+}
+
+function speckle(ctx: CanvasRenderingContext2D, x: number, y: number, seed: number, color: string, count: number, maxR = 2) {
+  const r = rng(seed)
+  ctx.fillStyle = color
+  for (let i = 0; i < count; i++) {
+    const px = x + r() * TILE
+    const py = y + r() * TILE
+    const rad = 0.5 + r() * maxR
+    ctx.beginPath()
+    ctx.arc(px, py, rad, 0, Math.PI * 2)
+    ctx.fill()
+  }
+}
+
+function tileAt(i: number): [number, number] {
+  return [(i % COLS) * TILE, Math.floor(i / COLS) * TILE]
+}
+
+function drawTile(ctx: CanvasRenderingContext2D, id: number) {
+  const [x, y] = tileAt(id)
+  const r = rng(1000 + id * 977)
+
+  switch (id) {
+    case T.grassTop: {
+      base(ctx, x, y, '#4e9a4b')
+      noise(ctx, x, y, 11, 0.22, 0.9)
+      for (let i = 0; i < 90; i++) {
+        const px = x + r() * TILE
+        const py = y + r() * TILE
+        ctx.strokeStyle = r() > 0.5 ? '#5fb45a' : '#3d7d3c'
+        ctx.lineWidth = 1
+        ctx.beginPath()
+        ctx.moveTo(px, py)
+        ctx.lineTo(px + (r() - 0.5) * 2, py - 2 - r() * 3)
+        ctx.stroke()
+      }
+      break
+    }
+    case T.grassSide: {
+      base(ctx, x, y, '#7a5236')
+      noise(ctx, x, y, 12, 0.2, 0.8)
+      // grass lip over dirt
+      ctx.fillStyle = '#4e9a4b'
+      ctx.fillRect(x, y, TILE, 9)
+      ctx.fillStyle = '#3d7d3c'
+      for (let i = 0; i < TILE; i += 3) {
+        const h = 6 + Math.floor(r() * 5)
+        ctx.fillRect(x + i, y + 9 - h + 6, 2, h)
+      }
+      speckle(ctx, x, y + 10, 13, 'rgba(60,40,25,0.5)', 40, 1.6)
+      break
+    }
+    case T.dirt: {
+      base(ctx, x, y, '#7a5236')
+      noise(ctx, x, y, 14, 0.24, 0.9)
+      speckle(ctx, x, y, 15, 'rgba(52,34,20,0.55)', 60, 1.8)
+      speckle(ctx, x, y, 16, 'rgba(150,110,80,0.35)', 30, 1.2)
+      break
+    }
+    case T.stone: {
+      base(ctx, x, y, '#8a8f9c')
+      noise(ctx, x, y, 17, 0.2, 0.95)
+      ctx.strokeStyle = 'rgba(58,62,74,0.55)'
+      ctx.lineWidth = 1
+      for (let i = 0; i < 5; i++) {
+        ctx.beginPath()
+        let px = x + r() * TILE
+        let py = y + r() * TILE
+        ctx.moveTo(px, py)
+        for (let k = 0; k < 4; k++) {
+          px += (r() - 0.5) * 10
+          py += (r() - 0.5) * 10
+          ctx.lineTo(px, py)
+        }
+        ctx.stroke()
+      }
+      speckle(ctx, x, y, 18, 'rgba(200,205,215,0.25)', 40, 1.4)
+      break
+    }
+    case T.sand: {
+      base(ctx, x, y, '#e2cf9b')
+      noise(ctx, x, y, 19, 0.14, 0.9)
+      speckle(ctx, x, y, 20, 'rgba(180,155,105,0.4)', 70, 1.2)
+      break
+    }
+    case T.logSide: {
+      base(ctx, x, y, '#6b4a2f')
+      for (let i = 0; i < TILE; i += 1) {
+        const v = 0.5 + Math.sin(i * 0.9) * 0.1 + r() * 0.18
+        ctx.fillStyle = `rgba(${Math.floor(90 * v + 40)},${Math.floor(62 * v + 26)},${Math.floor(38 * v + 16)},0.55)`
+        ctx.fillRect(x + i, y, 1, TILE)
+      }
+      noise(ctx, x, y, 21, 0.16, 0.7)
+      break
+    }
+    case T.logTop: {
+      base(ctx, x, y, '#8a6440')
+      const cx = x + TILE / 2
+      const cy = y + TILE / 2
+      for (let rad = TILE / 2; rad > 1; rad -= 3) {
+        ctx.strokeStyle = rad % 6 === 0 ? '#6b4a2f' : '#9c7350'
+        ctx.lineWidth = 1.5
+        ctx.beginPath()
+        ctx.arc(cx, cy, rad, 0, Math.PI * 2)
+        ctx.stroke()
+      }
+      break
+    }
+    case T.leaves: {
+      base(ctx, x, y, '#2f7a3d')
+      noise(ctx, x, y, 22, 0.3, 1)
+      for (let i = 0; i < 70; i++) {
+        const px = x + r() * TILE
+        const py = y + r() * TILE
+        ctx.fillStyle = r() > 0.45 ? 'rgba(88,170,90,0.75)' : 'rgba(20,70,32,0.7)'
+        ctx.beginPath()
+        ctx.ellipse(px, py, 1.6 + r() * 2.2, 1.2 + r() * 1.6, r() * Math.PI, 0, Math.PI * 2)
+        ctx.fill()
+      }
+      break
+    }
+    case T.planks: {
+      base(ctx, x, y, '#b98a54')
+      noise(ctx, x, y, 23, 0.12, 0.8)
+      for (let row = 0; row < 4; row++) {
+        const py = y + row * 8
+        ctx.fillStyle = 'rgba(90,60,32,0.45)'
+        ctx.fillRect(x, py, TILE, 1)
+        ctx.fillStyle = 'rgba(220,180,130,0.25)'
+        ctx.fillRect(x, py + 1, TILE, 1)
+        ctx.strokeStyle = 'rgba(120,85,50,0.35)'
+        ctx.beginPath()
+        ctx.moveTo(x + (row % 2 ? 6 : 20), py + 3)
+        ctx.lineTo(x + (row % 2 ? 6 : 20) + 10, py + 3)
+        ctx.stroke()
+      }
+      break
+    }
+    case T.glass: {
+      ctx.clearRect(x, y, TILE, TILE)
+      ctx.fillStyle = 'rgba(180,225,255,0.35)'
+      ctx.fillRect(x, y, TILE, TILE)
+      ctx.strokeStyle = 'rgba(235,250,255,0.9)'
+      ctx.lineWidth = 2
+      ctx.strokeRect(x + 1, y + 1, TILE - 2, TILE - 2)
+      ctx.strokeStyle = 'rgba(255,255,255,0.55)'
+      ctx.lineWidth = 2
+      ctx.beginPath()
+      ctx.moveTo(x + 5, y + TILE - 6)
+      ctx.lineTo(x + TILE - 8, y + 5)
+      ctx.stroke()
+      break
+    }
+    case T.crystal: {
+      base(ctx, x, y, '#5a2fa8')
+      const facets = [
+        ['#8b5cff', 0, 0, 16, 32],
+        ['#c9a6ff', 16, 0, 16, 16],
+        ['#6b3bd0', 16, 16, 16, 16],
+      ] as const
+      facets.forEach(([c, fx, fy, fw, fh]) => {
+        ctx.fillStyle = c
+        ctx.beginPath()
+        ctx.moveTo(x + fx, y + fy + fh)
+        ctx.lineTo(x + fx + fw / 2, y + fy)
+        ctx.lineTo(x + fx + fw, y + fy + fh)
+        ctx.closePath()
+        ctx.fill()
+      })
+      noise(ctx, x, y, 24, 0.2, 0.7)
+      ctx.strokeStyle = 'rgba(230,215,255,0.8)'
+      ctx.lineWidth = 1
+      ctx.beginPath()
+      ctx.moveTo(x + 8, y + 30)
+      ctx.lineTo(x + 16, y + 4)
+      ctx.lineTo(x + 24, y + 30)
+      ctx.stroke()
+      break
+    }
+    case T.heart: {
+      base(ctx, x, y, '#ff5d8f')
+      noise(ctx, x, y, 25, 0.14, 0.8)
+      ctx.fillStyle = 'rgba(255,255,255,0.35)'
+      ctx.beginPath()
+      ctx.ellipse(x + 10, y + 9, 4, 3, -0.5, 0, Math.PI * 2)
+      ctx.fill()
+      break
+    }
+    case T.path: {
+      base(ctx, x, y, '#9a9384')
+      noise(ctx, x, y, 26, 0.2, 0.9)
+      const stones: [number, number, number, number][] = [
+        [1, 1, 14, 13],
+        [16, 1, 14, 9],
+        [1, 15, 9, 16],
+        [11, 11, 10, 9],
+        [22, 11, 9, 8],
+        [11, 21, 10, 10],
+        [22, 20, 9, 11],
+      ]
+      stones.forEach(([sx, sy, sw, sh], i) => {
+        ctx.fillStyle = i % 2 ? '#a8a196' : '#8b8478'
+        ctx.beginPath()
+        ctx.roundRect(x + sx, y + sy, sw, sh, 3)
+        ctx.fill()
+        ctx.strokeStyle = 'rgba(60,58,52,0.35)'
+        ctx.stroke()
+      })
+      break
+    }
+    case T.brick: {
+      base(ctx, x, y, '#8d8f9a')
+      noise(ctx, x, y, 27, 0.16, 0.9)
+      ctx.strokeStyle = 'rgba(50,52,60,0.6)'
+      ctx.lineWidth = 2
+      for (let row = 0; row < 4; row++) {
+        const py = y + row * 8
+        ctx.beginPath()
+        ctx.moveTo(x, py)
+        ctx.lineTo(x + TILE, py)
+        ctx.stroke()
+        const off = row % 2 ? 8 : 16
+        ctx.beginPath()
+        ctx.moveTo(x + off, py)
+        ctx.lineTo(x + off, py + 8)
+        ctx.stroke()
+      }
+      break
+    }
+    case T.water: {
+      base(ctx, x, y, '#2f7fb5')
+      noise(ctx, x, y, 28, 0.12, 0.8)
+      break
+    }
+    case T.snow: {
+      base(ctx, x, y, '#eef4ff')
+      noise(ctx, x, y, 29, 0.08, 0.9)
+      break
+    }
+  }
+}
+
+let atlasTexture: THREE.CanvasTexture | null = null
+
+export function getAtlas(): THREE.CanvasTexture {
+  if (atlasTexture) return atlasTexture
+  const canvas = document.createElement('canvas')
+  canvas.width = SIZE
+  canvas.height = SIZE
+  const ctx = canvas.getContext('2d')!
+  for (let i = 0; i < COLS * ROWS; i++) drawTile(ctx, i)
+  const tex = new THREE.CanvasTexture(canvas)
+  tex.magFilter = THREE.NearestFilter
+  tex.minFilter = THREE.LinearMipmapLinearFilter
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.anisotropy = 4
+  atlasTexture = tex
+  return tex
+}
+
+// ---------------------------------------------------------------------------
+// Block definitions
+// ---------------------------------------------------------------------------
+
+export interface BlockDef {
+  id: number
+  key: string
+  name: string
+  top: number
+  side: number
+  bottom: number
+  glow?: boolean
+  glass?: boolean
+  solid: boolean
+  tintJitter: number
+}
+
+export const B = {
+  air: 0,
+  grass: 1,
+  dirt: 2,
+  stone: 3,
+  sand: 4,
+  log: 5,
+  leaves: 6,
+  planks: 7,
+  glass: 8,
+  crystal: 9,
+  heart: 10,
+  path: 11,
+  brick: 12,
+  snow: 13,
+} as const
+
+export const BLOCKS: Record<number, BlockDef> = {
+  1: { id: 1, key: 'grass', name: 'عشب', top: T.grassTop, side: T.grassSide, bottom: T.dirt, solid: true, tintJitter: 0.06 },
+  2: { id: 2, key: 'dirt', name: 'تراب', top: T.dirt, side: T.dirt, bottom: T.dirt, solid: true, tintJitter: 0.05 },
+  3: { id: 3, key: 'stone', name: 'حجر', top: T.stone, side: T.stone, bottom: T.stone, solid: true, tintJitter: 0.05 },
+  4: { id: 4, key: 'sand', name: 'رمل', top: T.sand, side: T.sand, bottom: T.sand, solid: true, tintJitter: 0.04 },
+  5: { id: 5, key: 'log', name: 'خشب', top: T.logTop, side: T.logSide, bottom: T.logTop, solid: true, tintJitter: 0.04 },
+  6: { id: 6, key: 'leaves', name: 'ورق', top: T.leaves, side: T.leaves, bottom: T.leaves, solid: true, tintJitter: 0.08 },
+  7: { id: 7, key: 'planks', name: 'ألواح', top: T.planks, side: T.planks, bottom: T.planks, solid: true, tintJitter: 0.03 },
+  8: { id: 8, key: 'glass', name: 'إزاز', top: T.glass, side: T.glass, bottom: T.glass, solid: true, glass: true, tintJitter: 0 },
+  9: { id: 9, key: 'crystal', name: 'كريستال', top: T.crystal, side: T.crystal, bottom: T.crystal, solid: true, glow: true, tintJitter: 0 },
+  10: { id: 10, key: 'heart', name: 'قلب', top: T.heart, side: T.heart, bottom: T.heart, solid: true, glow: true, tintJitter: 0 },
+  11: { id: 11, key: 'path', name: 'حجر ماشي', top: T.path, side: T.path, bottom: T.stone, solid: true, tintJitter: 0.05 },
+  12: { id: 12, key: 'brick', name: 'طوب', top: T.brick, side: T.brick, bottom: T.brick, solid: true, tintJitter: 0.04 },
+  13: { id: 13, key: 'snow', name: 'تلج', top: T.snow, side: T.snow, bottom: T.snow, solid: true, tintJitter: 0.02 },
+}
+
+export const HOTBAR = [B.grass, B.stone, B.planks, B.log, B.glass, B.crystal, B.heart, B.brick]
+
+const geomCache = new Map<number, THREE.BufferGeometry>()
+
+export function blockGeometry(id: number): THREE.BufferGeometry {
+  const cached = geomCache.get(id)
+  if (cached) return cached
+  const def = BLOCKS[id]
+  const g = new THREE.BoxGeometry(1, 1, 1)
+  const uv = g.getAttribute('uv') as THREE.BufferAttribute
+  // BoxGeometry group order: +x, -x, +y, -y, +z, -z (4 verts each)
+  const faces = [def.side, def.side, def.top, def.bottom, def.side, def.side]
+  for (let f = 0; f < 6; f++) {
+    const tile = faces[f]
+    const cx = (tile % COLS) / COLS
+    const cy = Math.floor(tile / COLS) / ROWS
+    const w = 1 / COLS
+    const h = 1 / ROWS
+    const pad = 0.5 / SIZE
+    for (let v = 0; v < 4; v++) {
+      const i = f * 4 + v
+      const u = uv.getX(i)
+      const vv = uv.getY(i)
+      uv.setXY(i, cx + pad + u * (w - pad * 2), 1 - (cy + h) + pad + vv * (h - pad * 2))
+    }
+  }
+  uv.needsUpdate = true
+  geomCache.set(id, g)
+  return g
+}
+
+let materials: { base: THREE.MeshStandardMaterial; glow: THREE.MeshStandardMaterial; glass: THREE.MeshStandardMaterial } | null = null
+
+export function getMaterials() {
+  if (materials) return materials
+  const atlas = getAtlas()
+  materials = {
+    base: new THREE.MeshStandardMaterial({ map: atlas, roughness: 0.92, metalness: 0.02 }),
+    glow: new THREE.MeshStandardMaterial({
+      map: atlas,
+      emissive: new THREE.Color('#ffffff'),
+      emissiveMap: atlas,
+      emissiveIntensity: 0.85,
+      roughness: 0.35,
+      metalness: 0.1,
+    }),
+    glass: new THREE.MeshStandardMaterial({
+      map: atlas,
+      transparent: true,
+      opacity: 0.45,
+      roughness: 0.08,
+      metalness: 0.2,
+      depthWrite: false,
+    }),
+  }
+  return materials
+}
+
+export function materialFor(id: number) {
+  const def = BLOCKS[id]
+  const m = getMaterials()
+  if (def.glass) return m.glass
+  if (def.glow) return m.glow
+  return m.base
+}
+
+export function blockColor(id: number): string {
+  switch (id) {
+    case B.grass:
+      return '#4e9a4b'
+    case B.dirt:
+      return '#7a5236'
+    case B.stone:
+      return '#8a8f9c'
+    case B.sand:
+      return '#e2cf9b'
+    case B.log:
+      return '#6b4a2f'
+    case B.leaves:
+      return '#2f7a3d'
+    case B.planks:
+      return '#b98a54'
+    case B.glass:
+      return '#bfe6ff'
+    case B.crystal:
+      return '#8b5cff'
+    case B.heart:
+      return '#ff5d8f'
+    case B.path:
+      return '#9a9384'
+    case B.brick:
+      return '#8d8f9a'
+    case B.snow:
+      return '#eef4ff'
+    default:
+      return '#888'
+  }
+}
+
+export { shade }
