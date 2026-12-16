@@ -45,7 +45,7 @@ function skyMaterial() {
         col = mix(col, uTop, smoothstep(0.30, 0.92, h));
         col = mix(uBottom, col, smoothstep(-0.22, -0.02, h));
         float d = max(dot(normalize(vDir), uSunDir), 0.0);
-        col += uSunColor * (pow(d, 300.0) * 1.1 + pow(d, 24.0) * 0.10);
+        col += uSunColor * (pow(d, 120.0) * 0.9 + pow(d, 3.0) * 0.08);
         gl_FragColor = vec4(col, 1.0);
       }
     `,
