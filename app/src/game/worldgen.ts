@@ -78,8 +78,8 @@ function rawHeight(x: number, z: number): number {
   // Rolling ground close to the player: the clearing stays level enough to
   // build on, but small rises and shallow dips start a few steps out instead
   // of a bare plate with the relief pushed to the horizon.
-  const roll = (fbm(x * 0.052, z * 0.052, WORLD_SEED + 307, 3) - 0.5) * 9
-  const tr = Math.min(1, Math.max(0, (d - 8) / 15))
+  const roll = (fbm(x * 0.034, z * 0.034, WORLD_SEED + 307, 3) - 0.5) * 5
+  const tr = Math.min(1, Math.max(0, (d - 10) / 16))
   const rollW = tr * tr * (3 - 2 * tr)
   return flat + (natural - flat) * blend + roll * rollW
 }
@@ -100,7 +100,7 @@ export function heightAt(x: number, z: number): number {
   // Wider kernel than the block grid: averaging over ~2.4 blocks keeps the
   // slope gentle enough that the rounded surface steps one block at a time
   // instead of stacking into visible terraces.
-  const r = 2.4
+  const r = 3.2
   const a = rawHeight(x, z)
   const h =
     (a * 3 +
@@ -311,6 +311,23 @@ export function generateChunk(cx: number, cz: number): Uint8Array {
   return out
 }
 
+/** Largest height difference between neighbouring columns in a square around
+ *  a point. 1 means the ground never steps more than one block at a time. */
+export function maxStepAround(cx: number, cz: number, radius = 40) {
+  let worst = 0
+  let at = { x: 0, z: 0 }
+  for (let x = cx - radius; x <= cx + radius; x++)
+    for (let z = cz - radius; z <= cz + radius; z++) {
+      const h = heightAt(x, z)
+      const d = Math.max(Math.abs(heightAt(x + 1, z) - h), Math.abs(heightAt(x, z + 1) - h))
+      if (d > worst) {
+        worst = d
+        at = { x, z }
+      }
+    }
+  return { worst, at }
+}
+
 /** A flat, dry, solid spot close to the middle of the map. */
 export function findSpawn() {
   for (let r = 0; r < 90; r += 2) {
@@ -331,9 +348,9 @@ export function findSpawn() {
       }
       if (nearWater) continue
       let flat = true
-      for (let dx = -7; dx <= 7 && flat; dx++)
-        for (let dz = -7; dz <= 7; dz++) {
-          if (Math.abs(heightAt(x + dx, z + dz) - h) > 2) {
+      for (let dx = -9; dx <= 9 && flat; dx++)
+        for (let dz = -9; dz <= 9; dz++) {
+          if (Math.abs(heightAt(x + dx, z + dz) - h) > 1) {
             flat = false
             break
           }

@@ -91,6 +91,12 @@ export function Chunks() {
       const list: string[] = []
       for (let dx = -RENDER_CHUNKS; dx <= RENDER_CHUNKS; dx++)
         for (let dz = -RENDER_CHUNKS; dz <= RENDER_CHUNKS; dz++) list.push(`${cx + dx},${cz + dz}`)
+      // nearest first: the ground under the player appears before the horizon
+      list.sort((a, b) => {
+        const [ax, az] = a.split(',').map(Number)
+        const [bx, bz] = b.split(',').map(Number)
+        return Math.hypot(ax - cx, az - cz) - Math.hypot(bx - cx, bz - cz)
+      })
       want.current = list
       const inside = new Set(list)
       for (const [k, grp] of loaded.current) {

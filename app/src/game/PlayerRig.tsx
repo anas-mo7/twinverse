@@ -6,7 +6,7 @@ import { Character } from './Character'
 import { world } from './worldRuntime'
 import { controls } from './controls'
 import { playerPos } from './playerPos'
-import { heightAt } from './worldgen'
+import { heightAt, WATER_Y } from './worldgen'
 import { water } from './water'
 import { BLOCKS, B } from './blocks'
 import { net, type PeerState } from '../net/net'
@@ -194,16 +194,27 @@ export function LocalPlayer({ cfg }: { cfg: PlayerConfig }) {
     dir.addScaledVector(fwd, controls.move.z)
     dir.addScaledVector(right, controls.move.x)
     if (dir.lengthSq() > 1) dir.normalize()
-    // ---- water: feet in water means swimming, head in water means breath
+    // ---- water: feet in water means swimming. Head submersion is measured
+    // against the water surface with a margin, so the breath bar cannot
+    // flicker when his head sits on the boundary.
     const swimming = world.get(phys.pos.x, phys.pos.y + 0.25, phys.pos.z) === B.water
-    const headUnder = world.get(phys.pos.x, phys.pos.y + 1.6, phys.pos.z) === B.water
+    const surfaceY = WATER_Y + 1
+    const headY = phys.pos.y + 1.6
     water.submerged = swimming
-    water.headUnder = headUnder
+    if (!swimming) water.headUnder = false
+    else if (water.headUnder) {
+      if (headY > surfaceY + 0.05) water.headUnder = false
+    } else if (headY < surfaceY - 0.15) water.headUnder = true
+    const headUnder = water.headUnder
 
+    // Water slows him on entry and stops him when he lets go; no skating in.
     const speed = swimming ? SWIM : controls.move.sprint ? RUN : SPEED
-    phys.vel.x = dir.x * speed
-    phys.vel.z = dir.z * speed
+    const accel = swimming ? 10 : 26
+    const k = Math.min(1, accel * dt)
+    phys.vel.x += (dir.x * speed - phys.vel.x) * k
+    phys.vel.z += (dir.z * speed - phys.vel.z) * k
     moving.current = dir.lengthSq() > 0.02
+    const diving = moving.current && controls.cam.pitch > 0.5
 
     if (moving.current) {
       const target = Math.atan2(dir.x, dir.z)
@@ -213,20 +224,30 @@ export function LocalPlayer({ cfg }: { cfg: PlayerConfig }) {
       phys.facing += diff * Math.min(1, dt * 20)
     }
 
-    // ---- gravity + jump, or buoyancy while swimming
+    // ---- vertical: every move in water is his input, nothing drifts
+    const grounded =
+      !swimming &&
+      world.boxHits(phys.pos.x - PLAYER_W / 2, phys.pos.y - 0.06, phys.pos.z - PLAYER_W / 2, PLAYER_W, 0.06, PLAYER_W)
     if (swimming) {
-      // Sinks slowly, floats back to the surface, and the jump button strokes
-      // upward. Looking down and holding forward dives, looking level rises.
-      let vy = phys.vel.y * Math.pow(0.25, dt)
-      vy += (headUnder ? 3.6 : -5.2) * dt
-      if (controls.jump) vy += 11 * dt
-      if (moving.current) vy += (0.42 - controls.cam.pitch) * 2.6 * dt
-      if (!headUnder) vy = Math.min(vy, 1.6)
-      phys.vel.y = Math.max(-3.4, Math.min(4.6, vy))
-      phys.onGround = false
+      const shallow = world.solidAt(phys.pos.x, phys.pos.y - 0.05, phys.pos.z)
+      if (controls.jump && shallow) {
+        // standing in shallow water: a normal hop out
+        phys.vel.y = JUMP
+        sfx.jump()
+        phys.onGround = false
+      } else {
+        const floatY = WATER_Y + 1 - 1.5
+        let targetVy = 0 // no input: hold this depth
+        if (controls.jump) targetVy = 3.2 // deliberate stroke upward
+        else if (diving) targetVy = -2.8 // look down + forward dives
+        if (targetVy > 0 && phys.pos.y >= floatY) targetVy = 1.2 // can push up to the surface, not into the air
+        // water damps a fall and stops him where he lets go
+        phys.vel.y += (targetVy - phys.vel.y) * Math.min(1, 16 * dt)
+        phys.onGround = false
+      }
     } else {
       phys.vel.y -= GRAVITY * dt
-      if (controls.jump && phys.onGround) {
+      if (controls.jump && grounded) {
         phys.vel.y = JUMP
         phys.onGround = false
         sfx.jump()
@@ -251,8 +272,18 @@ export function LocalPlayer({ cfg }: { cfg: PlayerConfig }) {
       }
     }
     tryMove('y', phys.vel.y * dt)
+    const beforeX = phys.pos.x
+    const beforeZ = phys.pos.z
     tryMove('x', phys.vel.x * dt)
     tryMove('z', phys.vel.z * dt)
+    const blocked = Math.abs(phys.pos.x - beforeX) < Math.abs(phys.vel.x * dt) * 0.5 ||
+      Math.abs(phys.pos.z - beforeZ) < Math.abs(phys.vel.z * dt) * 0.5
+    // Swimming into a bank: step up one block so he can climb out.
+    if (swimming && moving.current && blocked && !diving && phys.pos.y > surfaceY - 1.9) {
+      const up = phys.pos.y + 1.02
+      const free = !world.boxHits(phys.pos.x - PLAYER_W / 2, up, phys.pos.z - PLAYER_W / 2, PLAYER_W, PLAYER_H, PLAYER_W)
+      if (free) phys.pos.y = up
+    }
 
     // fell out of the world
     if (phys.pos.y < -6) {

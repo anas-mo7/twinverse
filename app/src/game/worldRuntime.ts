@@ -1,5 +1,5 @@
 import { BLOCKS } from './blocks'
-import { blockAt, spawnPoint, generateChunk, chunkIdx, CHUNK, H } from './worldgen'
+import { blockAt, spawnPoint, generateChunk, chunkIdx, CHUNK, H, maxStepAround, heightAt } from './worldgen'
 
 const STORAGE_KEY = 'twinverse.world.v2'
 
@@ -201,3 +201,10 @@ class WorldRuntime {
 
 export const world = new WorldRuntime()
 ;(window as unknown as { __tvWorld?: WorldRuntime }).__tvWorld = world
+
+// exposed for the screenshot and terrain checks
+;(window as unknown as { __tvDiag?: () => unknown }).__tvDiag = () => {
+  const sp = world.spawn
+  const s = maxStepAround(Math.round(sp.x), Math.round(sp.z), 40)
+  return { spawn: sp, worstStep: s.worst, at: s.at, heightAtSpawn: heightAt(sp.x, sp.z) }
+}
