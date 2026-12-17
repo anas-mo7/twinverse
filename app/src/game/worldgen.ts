@@ -221,6 +221,51 @@ function stampTree(t: Tree, ox: number, oz: number, set: (lx: number, y: number,
   put(t.x, t.h + trunk + 1, t.z, B.leaves)
 }
 
+const FALL_R = 4
+
+/** A spring on a rocky knoll near the spawn: a landmark you can walk to and
+ *  see from the clearing, with water actually falling from it. */
+export function fallSite() {
+  const sp = spawnPoint()
+  const x = Math.round(sp.x + 20)
+  const z = Math.round(sp.z + 9)
+  return { x, z, base: heightAt(x, z) }
+}
+
+function stampFall(ox: number, oz: number, set: (wx: number, y: number, wz: number, id: number) => void) {
+  const s = fallSite()
+  const top = s.base + 6
+  for (let dx = -FALL_R; dx <= FALL_R; dx++)
+    for (let dz = -FALL_R; dz <= FALL_R; dz++) {
+      const d = Math.hypot(dx, dz) / FALL_R
+      if (d > 1) continue
+      const wx = s.x + dx
+      const wz = s.z + dz
+      const ground = heightAt(wx, wz)
+      const h = s.base + Math.round(6 * Math.sqrt(Math.max(0, 1 - d * d)))
+      for (let y = Math.min(ground, s.base); y <= h; y++) {
+        const id = y === h ? (d < 0.55 ? B.stone : B.grass) : B.stone
+        set(wx, y, wz, id)
+      }
+      // water standing in the dip at the top
+      if (d < 0.42) for (let y = h + 1; y <= top; y++) set(wx, y, wz, B.water)
+    }
+  // a shallow pool at the foot, flush with the ground
+  for (let dx = 0; dx <= 4; dx++)
+    for (let dz = -2; dz <= 2; dz++) {
+      const d = Math.hypot(dx - 1.5, dz)
+      if (d > 2.4) continue
+      const wx = s.x + FALL_R + dx
+      const wz = s.z + dz
+      const ground = heightAt(wx, wz)
+      if (ground > s.base + 2) continue
+      const floor = s.base - 1
+      for (let y = ground; y > floor; y--) if (y > WATER_Y) set(wx, y, wz, 0)
+      set(wx, floor, wz, B.water)
+      set(wx, floor + 1, wz, d < 1.9 ? B.water : 0)
+    }
+}
+
 export const chunkIdx = (x: number, y: number, z: number) => (y * CHUNK + z) * CHUNK + x
 
 const ROCK_CELL = 17
@@ -323,7 +368,13 @@ export function generateChunk(cx: number, cz: number): Uint8Array {
         if (out[i] === 0) out[i] = id
       })
     }
-  ;(out as unknown as { top: number }).top = Math.min(H - 1, top + 14)
+  stampFall(ox, oz, (wx, y, wz, id) => {
+    const lx = wx - ox
+    const lz = wz - oz
+    if (lx < 0 || lx >= CHUNK || lz < 0 || lz >= CHUNK || y < 0 || y >= H) return
+    out[chunkIdx(lx, y, lz)] = id
+  })
+  ;(out as unknown as { top: number }).top = Math.min(H - 1, Math.max(top, fallSite().base + 10) + 14)
   return out
 }
 

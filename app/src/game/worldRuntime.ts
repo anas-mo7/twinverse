@@ -203,6 +203,7 @@ export const world = new WorldRuntime()
 ;(window as unknown as { __tvWorld?: WorldRuntime }).__tvWorld = world
 
 // exposed for the screenshot and terrain checks
+;(window as unknown as { __tvHeight?: (x: number, z: number) => number }).__tvHeight = heightAt
 ;(window as unknown as { __tvDiag?: () => unknown }).__tvDiag = () => {
   const sp = world.spawn
   const s = maxStepAround(Math.round(sp.x), Math.round(sp.z), 40)

@@ -4,7 +4,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { Stars, Sparkles } from '@react-three/drei'
 import { WORLD } from '../config'
 import { world } from './worldRuntime'
-import { heightAt, surfaceBlock, WATER_Y } from './worldgen'
+import { heightAt, surfaceBlock, WATER_Y, fallSite } from './worldgen'
 import { B } from './blocks'
 import { DAY_LENGTH, sampleSky, skyPalette } from './dayNight'
 import { playerPos } from './playerPos'
@@ -300,23 +300,11 @@ export function Water() {
 
 /** A sheet of falling water with a scrolling streak texture and foam at the foot. */
 export function Waterfall() {
+  // The spring sits on a rocky knoll generated near the spawn; the sheet hangs
+  // on its downhill face, from the top of the rock down into the pool.
   const wf = useMemo(() => {
-    const sp = world.spawn
-    let best: { x: number; z: number; top: number; bottom: number; angle: number } | null = null
-    for (let r = 8; r < 46; r += 2)
-      for (let a = 0; a < 32; a++) {
-        const ang = (a / 32) * Math.PI * 2
-        const x = Math.round(sp.x + Math.cos(ang) * r)
-        const z = Math.round(sp.z + Math.sin(ang) * r)
-        const top = heightAt(x, z)
-        if (top <= WATER_Y + 2) continue
-        const bx = Math.round(x + Math.cos(ang) * 2)
-        const bz = Math.round(z + Math.sin(ang) * 2)
-        const drop = top - heightAt(bx, bz)
-        if (drop >= 3 && (!best || drop > top - heightAt(best.x + Math.cos(best.angle) * 2, best.z + Math.sin(best.angle) * 2)))
-          best = { x, z, top, bottom: heightAt(bx, bz), angle: ang }
-      }
-    return best
+    const s = fallSite()
+    return { x: s.x + 4.05, z: s.z + 0.5, top: s.base + 6, bottom: s.base + 0.2 }
   }, [])
   const streak = useMemo(() => {
     const c = document.createElement('canvas')
@@ -367,12 +355,9 @@ export function Waterfall() {
   const midY = (wf.top + wf.bottom) / 2
 
   return (
-    <group
-      position={[wf.x + Math.cos(wf.angle) * 0.9, midY, wf.z + Math.sin(wf.angle) * 0.9]}
-      rotation={[0, -wf.angle + Math.PI / 2, 0]}
-    >
+    <group position={[wf.x, midY, wf.z]} rotation={[0, Math.PI / 2, 0]}>
       <mesh>
-        <planeGeometry args={[2.4, height]} />
+        <planeGeometry args={[3.0, height]} />
         <meshStandardMaterial
           map={streak}
           transparent
