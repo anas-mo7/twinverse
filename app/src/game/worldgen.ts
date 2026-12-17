@@ -73,23 +73,52 @@ function rawHeight(x: number, z: number): number {
   // first look is open ground and the horizon still has hills.
   const flat = flatLevel()
   const d = Math.hypot(x, z)
-  const t = Math.min(1, Math.max(0, (d - 9) / 26))
+  const t = Math.min(1, Math.max(0, (d - 7) / 17))
   const blend = t * t * (3 - 2 * t)
-  return flat + (natural - flat) * blend
+  // Rolling ground close to the player: the clearing stays level enough to
+  // build on, but small rises and shallow dips start a few steps out instead
+  // of a bare plate with the relief pushed to the horizon.
+  const roll = (fbm(x * 0.052, z * 0.052, WORLD_SEED + 307, 3) - 0.5) * 9
+  const tr = Math.min(1, Math.max(0, (d - 8) / 15))
+  const rollW = tr * tr * (3 - 2 * tr)
+  return flat + (natural - flat) * blend + roll * rollW
 }
 
 /**
  * One continuous height field. The raw field is low-pass filtered so the
  * surface steps one block at a time instead of forming terraces.
  */
+const heightCache = new Map<number, number>()
+
 export function heightAt(x: number, z: number): number {
+  const exact = Number.isInteger(x) && Number.isInteger(z)
+  const key = exact ? (x + 100000) * 200000 + (z + 100000) : 0
+  if (exact) {
+    const hit = heightCache.get(key)
+    if (hit !== undefined) return hit
+  }
+  // Wider kernel than the block grid: averaging over ~2.4 blocks keeps the
+  // slope gentle enough that the rounded surface steps one block at a time
+  // instead of stacking into visible terraces.
+  const r = 2.4
   const a = rawHeight(x, z)
-  const b = rawHeight(x + 1.6, z)
-  const c = rawHeight(x - 1.6, z)
-  const d = rawHeight(x, z + 1.6)
-  const e = rawHeight(x, z - 1.6)
-  const h = (a * 2 + b + c + d + e) / 6
-  return Math.max(1, Math.min(H - 10, Math.round(h)))
+  const h =
+    (a * 3 +
+      rawHeight(x + r, z) +
+      rawHeight(x - r, z) +
+      rawHeight(x, z + r) +
+      rawHeight(x, z - r) +
+      rawHeight(x + r * 0.7, z + r * 0.7) +
+      rawHeight(x - r * 0.7, z + r * 0.7) +
+      rawHeight(x + r * 0.7, z - r * 0.7) +
+      rawHeight(x - r * 0.7, z - r * 0.7)) /
+    10
+  const out = Math.max(1, Math.min(H - 10, Math.round(h)))
+  if (exact) {
+    if (heightCache.size > 300000) heightCache.clear()
+    heightCache.set(key, out)
+  }
+  return out
 }
 
 export function surfaceBlock(x: number, z: number, h = heightAt(x, z)) {
@@ -189,15 +218,58 @@ function stampTree(t: Tree, ox: number, oz: number, set: (lx: number, y: number,
 
 export const chunkIdx = (x: number, y: number, z: number) => (y * CHUNK + z) * CHUNK + x
 
+const ROCK_CELL = 17
+
+interface Rock {
+  x: number
+  z: number
+  h: number
+  size: number
+}
+
+function rockInCell(cellX: number, cellZ: number): Rock | null {
+  if (hash2(cellX, cellZ, WORLD_SEED + 901) > 0.34) return null
+  const x = cellX * ROCK_CELL + 2 + Math.floor(hash2(cellX, cellZ, WORLD_SEED + 902) * (ROCK_CELL - 4))
+  const z = cellZ * ROCK_CELL + 2 + Math.floor(hash2(cellX, cellZ, WORLD_SEED + 903) * (ROCK_CELL - 4))
+  const h = heightAt(x, z)
+  if (h <= WATER_Y + 2 || h >= WATER_Y + 22) return null
+  if (surfaceBlock(x, z, h) !== B.grass) return null
+  const sp = spawnPoint()
+  if (Math.hypot(x - sp.x, z - sp.z) < 13) return null
+  return { x, z, h, size: 0.45 + hash2(cellX, cellZ, WORLD_SEED + 904) * 0.55 }
+}
+
+/** A small stone outcrop, low enough to step over or walk around. */
+function stampRock(r: Rock, ox: number, oz: number, set: (lx: number, y: number, lz: number, id: number) => void) {
+  const put = (wx: number, y: number, wz: number, id: number) => {
+    const lx = wx - ox
+    const lz = wz - oz
+    if (lx < 0 || lx >= CHUNK || lz < 0 || lz >= CHUNK || y < 0 || y >= H) return
+    set(lx, y, lz, id)
+  }
+  const rad = 1.1 + r.size * 1.7
+  const height = 1 + Math.round(r.size * 2.4)
+  const reach = Math.ceil(rad)
+  for (let dx = -reach; dx <= reach; dx++)
+    for (let dz = -reach; dz <= reach; dz++) {
+      const d = Math.hypot(dx, dz) / rad
+      if (d > 1) continue
+      const top = Math.round(height * Math.sqrt(Math.max(0, 1 - d * d)))
+      for (let y = 1; y <= top; y++) put(r.x + dx, r.h + y, r.z + dz, B.stone)
+    }
+}
+
 export function generateChunk(cx: number, cz: number): Uint8Array {
   const out = new Uint8Array(CHUNK * CHUNK * H)
   const ox = cx * CHUNK
   const oz = cz * CHUNK
+  let top = 0
   for (let z = 0; z < CHUNK; z++) {
     for (let x = 0; x < CHUNK; x++) {
       const wx = ox + x
       const wz = oz + z
       const h = heightAt(wx, wz)
+      if (h > top) top = h
       for (let y = 0; y <= h; y++) {
         let id: number = B.stone
         if (y === h) id = surfaceBlock(wx, wz, h)
@@ -221,6 +293,21 @@ export function generateChunk(cx: number, cz: number): Uint8Array {
         if (out[i] === 0 || id !== B.log) out[i] = id
       })
     }
+
+  const r0x = Math.floor((ox - 4) / ROCK_CELL)
+  const r1x = Math.floor((ox + CHUNK + 4) / ROCK_CELL)
+  const r0z = Math.floor((oz - 4) / ROCK_CELL)
+  const r1z = Math.floor((oz + CHUNK + 4) / ROCK_CELL)
+  for (let cellX = r0x; cellX <= r1x; cellX++)
+    for (let cellZ = r0z; cellZ <= r1z; cellZ++) {
+      const r = rockInCell(cellX, cellZ)
+      if (!r) continue
+      stampRock(r, ox, oz, (lx, y, lz, id) => {
+        const i = chunkIdx(lx, y, lz)
+        if (out[i] === 0) out[i] = id
+      })
+    }
+  ;(out as unknown as { top: number }).top = Math.min(H - 1, top + 14)
   return out
 }
 

@@ -64,6 +64,7 @@ export function buildChunkGeometry(
   cz: number,
   voxels: Uint8Array,
   at: (x: number, y: number, z: number) => number,
+  maxY: number = H - 1,
 ): ChunkGeoms {
   const base: Buf = { pos: [], uv: [], idx: [] }
   const cutout: Buf = { pos: [], uv: [], idx: [] }
@@ -71,7 +72,8 @@ export function buildChunkGeometry(
   const ox = cx * CHUNK
   const oz = cz * CHUNK
 
-  for (let y = 0; y < H; y++) {
+  const top = Math.min(H - 1, maxY)
+  for (let y = 0; y <= top; y++) {
     for (let z = 0; z < CHUNK; z++) {
       for (let x = 0; x < CHUNK; x++) {
         const id = voxels[chunkIdx(x, y, z)]
@@ -83,7 +85,15 @@ export function buildChunkGeometry(
         const wz = oz + z
         for (let f = 0; f < 6; f++) {
           const face = FACES[f]
-          const nb = at(wx + face.n[0], y + face.n[1], wz + face.n[2])
+          // Same-chunk neighbours come straight out of the voxel array; only
+          // the four border faces pay for a world lookup.
+          const nx = x + face.n[0]
+          const ny = y + face.n[1]
+          const nz = z + face.n[2]
+          const nb =
+            nx >= 0 && nx < CHUNK && nz >= 0 && nz < CHUNK && ny >= 0 && ny < H
+              ? voxels[chunkIdx(nx, ny, nz)]
+              : at(wx + face.n[0], y + face.n[1], wz + face.n[2])
           if (isWater(id)) {
             if (nb !== 0) continue
           } else if (occludes(nb, id)) continue

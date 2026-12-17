@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { Canvas } from '@react-three/fiber'
 import { Sky, Lights, Water, Lanterns, Waterfall, Fireflies, Rocks, setDayPhase } from './Sky'
 import { Chunks } from './Chunks'
+import { Underwater } from './Underwater'
 import { Flora } from './Flora'
 import { LocalPlayer, RemotePlayer } from './PlayerRig'
 import { PLAYERS, type PlayerId } from '../config'
@@ -33,6 +34,7 @@ export function Scene({ me }: { me: PlayerId }) {
       {quality === 'high' && <Fireflies />}
       <Rocks />
       <Chunks />
+      <Underwater />
       <Flora />
       <LocalPlayer cfg={PLAYERS[me]} />
       <RemotePlayer />

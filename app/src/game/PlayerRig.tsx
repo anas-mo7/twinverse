@@ -7,6 +7,7 @@ import { world } from './worldRuntime'
 import { controls } from './controls'
 import { playerPos } from './playerPos'
 import { heightAt } from './worldgen'
+import { water } from './water'
 import { BLOCKS, B } from './blocks'
 import { net, type PeerState } from '../net/net'
 import { sfx } from './sound'
@@ -19,6 +20,8 @@ const SPEED = 4.6
 const RUN = 6.8
 const GRAVITY = 27
 const JUMP = 8.8
+const SWIM = 2.6
+const BREATH_SECONDS = 16
 
 interface Phys {
   pos: THREE.Vector3
@@ -112,8 +115,8 @@ export function LocalPlayer({ cfg }: { cfg: PlayerConfig }) {
         return
       }
       const sens = store.get().sens
-      controls.cam.yaw -= dx * 0.006 * sens
-      controls.cam.pitch = THREE.MathUtils.clamp(controls.cam.pitch + dy * 0.005 * sens, 0.08, 1.15)
+      controls.cam.yaw -= dx * 0.0075 * sens
+      controls.cam.pitch = THREE.MathUtils.clamp(controls.cam.pitch + dy * 0.0062 * sens, 0.04, 1.15)
       aim.current.copy(ndc(e))
     }
 
@@ -191,7 +194,13 @@ export function LocalPlayer({ cfg }: { cfg: PlayerConfig }) {
     dir.addScaledVector(fwd, controls.move.z)
     dir.addScaledVector(right, controls.move.x)
     if (dir.lengthSq() > 1) dir.normalize()
-    const speed = controls.move.sprint ? RUN : SPEED
+    // ---- water: feet in water means swimming, head in water means breath
+    const swimming = world.get(phys.pos.x, phys.pos.y + 0.25, phys.pos.z) === B.water
+    const headUnder = world.get(phys.pos.x, phys.pos.y + 1.6, phys.pos.z) === B.water
+    water.submerged = swimming
+    water.headUnder = headUnder
+
+    const speed = swimming ? SWIM : controls.move.sprint ? RUN : SPEED
     phys.vel.x = dir.x * speed
     phys.vel.z = dir.z * speed
     moving.current = dir.lengthSq() > 0.02
@@ -201,15 +210,27 @@ export function LocalPlayer({ cfg }: { cfg: PlayerConfig }) {
       let diff = target - phys.facing
       while (diff > Math.PI) diff -= Math.PI * 2
       while (diff < -Math.PI) diff += Math.PI * 2
-      phys.facing += diff * Math.min(1, dt * 14)
+      phys.facing += diff * Math.min(1, dt * 20)
     }
 
-    // ---- gravity + jump
-    phys.vel.y -= GRAVITY * dt
-    if (controls.jump && phys.onGround) {
-      phys.vel.y = JUMP
+    // ---- gravity + jump, or buoyancy while swimming
+    if (swimming) {
+      // Sinks slowly, floats back to the surface, and the jump button strokes
+      // upward. Looking down and holding forward dives, looking level rises.
+      let vy = phys.vel.y * Math.pow(0.25, dt)
+      vy += (headUnder ? 3.6 : -5.2) * dt
+      if (controls.jump) vy += 11 * dt
+      if (moving.current) vy += (0.42 - controls.cam.pitch) * 2.6 * dt
+      if (!headUnder) vy = Math.min(vy, 1.6)
+      phys.vel.y = Math.max(-3.4, Math.min(4.6, vy))
       phys.onGround = false
-      sfx.jump()
+    } else {
+      phys.vel.y -= GRAVITY * dt
+      if (controls.jump && phys.onGround) {
+        phys.vel.y = JUMP
+        phys.onGround = false
+        sfx.jump()
+      }
     }
     controls.jump = false
 
@@ -238,16 +259,28 @@ export function LocalPlayer({ cfg }: { cfg: PlayerConfig }) {
       phys.pos.set(world.spawn.x, world.spawn.y + 2, world.spawn.z)
       phys.vel.set(0, 0, 0)
     }
-    phys.onGround = world.boxHits(
-      phys.pos.x - PLAYER_W / 2,
-      phys.pos.y - 0.06,
-      phys.pos.z - PLAYER_W / 2,
-      PLAYER_W,
-      0.06,
-      PLAYER_W,
-    )
+    phys.onGround =
+      !swimming &&
+      world.boxHits(
+        phys.pos.x - PLAYER_W / 2,
+        phys.pos.y - 0.06,
+        phys.pos.z - PLAYER_W / 2,
+        PLAYER_W,
+        0.06,
+        PLAYER_W,
+      )
+
+    // ---- breath: drains under the surface, refills in the air
+    if (headUnder) water.breath = Math.max(0, water.breath - dt / BREATH_SECONDS)
+    else water.breath = Math.min(1, water.breath + dt / 2.5)
+    if (water.breath <= 0) {
+      // out of air: he is pushed up toward the surface instead of taking damage
+      phys.vel.y = Math.max(phys.vel.y, 4.4)
+    }
 
     ;(window as unknown as { __tvPos?: typeof playerPos }).__tvPos = playerPos
+    ;(window as unknown as { __tvSetPos?: (x: number, y: number, z: number) => void }).__tvSetPos = (x, y, z) =>
+      phys.pos.set(x, y, z)
     playerPos.x = phys.pos.x
     playerPos.y = phys.pos.y
     playerPos.z = phys.pos.z
@@ -275,7 +308,7 @@ export function LocalPlayer({ cfg }: { cfg: PlayerConfig }) {
       camPos = target.clone().add(off.clone().multiplyScalar(shrink))
       if (camPos.y < 0.8) camPos.y = 0.8
     }
-    camera.position.lerp(camPos, 1 - Math.pow(0.0015, dt))
+    camera.position.lerp(camPos, 1 - Math.pow(0.0006, dt))
     camera.lookAt(target)
 
     // ---- aim ray, ghost preview, tap action

@@ -29,8 +29,12 @@ class WorldRuntime {
     }
   }
 
-  private emit(key: string) {
+  private notify(key: string) {
     this.chunkListeners.forEach((l) => l(key))
+  }
+
+  private emit(key: string) {
+    this.notify(key)
     this.listeners.forEach((l) => l())
   }
 
@@ -42,6 +46,7 @@ class WorldRuntime {
     if (!arr) {
       arr = generateChunk(cx, cz)
       this.chunks.set(key, arr)
+      this.byNum.set(this.numKey(cx, cz), arr)
       this.applyEditsToChunk(key, cx, cz, arr)
     }
     return { key, cx, cz, arr }
@@ -59,8 +64,25 @@ class WorldRuntime {
     }
   }
 
+  chunkArr(cx: number, cz: number) {
+    return this.byNum.get(this.numKey(cx, cz)) ?? null
+  }
+
+  hasChunk(cx: number, cz: number) {
+    return this.byNum.has(this.numKey(cx, cz))
+  }
+
   dropChunk(key: string) {
+    const [cx, cz] = key.split(',').map(Number)
     this.chunks.delete(key)
+    this.byNum.delete(this.numKey(cx, cz))
+  }
+
+  /** Chunk arrays by numeric key, so per-face lookups allocate nothing. */
+  private byNum = new Map<number, Uint8Array>()
+
+  private numKey(cx: number, cz: number) {
+    return (cx + 8192) * 16384 + (cz + 8192)
   }
 
   get(x: number, y: number, z: number): number {
@@ -68,11 +90,13 @@ class WorldRuntime {
     const yi = Math.floor(y)
     const zi = Math.floor(z)
     if (yi < 0 || yi >= H) return 0
-    const edit = this.edits.get(`${xi},${yi},${zi}`)
-    if (edit !== undefined) return edit
+    if (this.edits.size !== 0) {
+      const edit = this.edits.get(`${xi},${yi},${zi}`)
+      if (edit !== undefined) return edit
+    }
     const cx = Math.floor(xi / CHUNK)
     const cz = Math.floor(zi / CHUNK)
-    const arr = this.chunks.get(`${cx},${cz}`)
+    const arr = this.byNum.get(this.numKey(cx, cz))
     if (arr) return arr[chunkIdx(xi - cx * CHUNK, yi, zi - cz * CHUNK)]
     return blockAt(xi, yi, zi)
   }
@@ -87,6 +111,13 @@ class WorldRuntime {
     if (arr) arr[chunkIdx(x - cx * CHUNK, y, z - cz * CHUNK)] = block
     if (persist) this.scheduleSave()
     this.emit(key)
+    // an edit on a chunk border changes the neighbour's face culling too
+    const lx = x - cx * CHUNK
+    const lz = z - cz * CHUNK
+    if (lx === 0) this.notify(`${cx - 1},${cz}`)
+    if (lx === CHUNK - 1) this.notify(`${cx + 1},${cz}`)
+    if (lz === 0) this.notify(`${cx},${cz - 1}`)
+    if (lz === CHUNK - 1) this.notify(`${cx},${cz + 1}`)
   }
 
   applySnapshot(edits: [number, number, number, number][]) {

@@ -6,6 +6,7 @@ import { net } from '../net/net'
 import { HOTBAR, BLOCKS, blockColor } from '../game/blocks'
 import { showBubble } from '../App'
 import { sfx } from '../game/sound'
+import { water } from '../game/water'
 
 function Joystick() {
   const base = useRef<HTMLDivElement>(null)
@@ -189,6 +190,36 @@ function Settings({ me }: { me: PlayerId }) {
   )
 }
 
+function BreathMeter() {
+  const [state, setState] = useState({ breath: 1, under: false })
+  const last = useRef(1)
+  useEffect(() => {
+    let id = 0
+    const tick = () => {
+      const b = water.breath
+      if (Math.abs(b - last.current) > 0.02) {
+        last.current = b
+        setState({ breath: b, under: water.headUnder })
+      } else if (water.headUnder !== state.under) {
+        setState({ breath: b, under: water.headUnder })
+      }
+      id = requestAnimationFrame(tick)
+    }
+    id = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(id)
+  }, [state.under])
+
+  if (!state.under && state.breath > 0.995) return null
+  return (
+    <>
+      <div className={`tv-underwater ${state.under ? 'is-on' : ''}`} />
+      <div className={`tv-breath ${state.breath < 0.3 ? 'is-low' : ''}`}>
+        <div className="tv-breath-fill" style={{ width: `${Math.round(state.breath * 100)}%` }} />
+      </div>
+    </>
+  )
+}
+
 export function Hud({ me }: { me: PlayerId }) {
   const mode = useStore((s) => s.mode)
   const block = useStore((s) => s.block)
@@ -224,7 +255,7 @@ export function Hud({ me }: { me: PlayerId }) {
             controls.jump = true
           }}
         >
-          قفز
+          {water.submerged ? 'طلوع' : 'قفز'}
         </button>
         <button
           className="tv-btn tv-btn-chat"
@@ -254,6 +285,7 @@ export function Hud({ me }: { me: PlayerId }) {
       </div>
 
       <Joystick />
+      <BreathMeter />
       <ChatDrawer me={me} />
       {settingsOpen && (
         <>
