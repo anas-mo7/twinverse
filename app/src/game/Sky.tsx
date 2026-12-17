@@ -7,6 +7,7 @@ import { world } from './worldRuntime'
 import { heightAt, surfaceBlock, WATER_Y } from './worldgen'
 import { B } from './blocks'
 import { DAY_LENGTH, sampleSky, skyPalette } from './dayNight'
+import { playerPos } from './playerPos'
 
 /** One clock for the whole world. Starts at dusk so the first look is warm. */
 let dayPhase = 0.5
@@ -142,7 +143,6 @@ export function Lights() {
 
 /** Faceted crystal lanterns on the posts around the spawn plateau. */
 export function Lanterns() {
-  const lanterns: { x: number; y: number; z: number }[] = []
   const lights = useRef<THREE.PointLight[]>([])
   const sprites = useRef<THREE.Sprite[]>([])
   const glow = useMemo(() => {
@@ -150,73 +150,72 @@ export function Lanterns() {
     c.width = c.height = 64
     const ctx = c.getContext('2d')!
     const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32)
-    g.addColorStop(0, 'rgba(255,236,200,0.9)')
-    g.addColorStop(0.35, 'rgba(200,160,255,0.35)')
-    g.addColorStop(1, 'rgba(140,100,255,0)')
+    g.addColorStop(0, 'rgba(255,236,200,0.95)')
+    g.addColorStop(0.35, 'rgba(255,190,140,0.4)')
+    g.addColorStop(1, 'rgba(255,150,90,0)')
     ctx.fillStyle = g
     ctx.fillRect(0, 0, 64, 64)
     return new THREE.CanvasTexture(c)
   }, [])
 
+  // Posts on solid, dry, walkable ground around the spawn, so they light the
+  // way he actually walks instead of floating over the landscape.
+  const spots = useMemo(() => {
+    const sp = world.spawn
+    const out: { x: number; y: number; z: number }[] = []
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2 + 0.4
+      const rad = 8 + (i % 4) * 4
+      const x = Math.round(sp.x + Math.cos(a) * rad)
+      const z = Math.round(sp.z + Math.sin(a) * rad)
+      const h = heightAt(x, z)
+      if (h <= WATER_Y + 2) continue
+      let rough = false
+      for (let d = 0; d < 4 && !rough; d++) {
+        const aa = (d / 4) * Math.PI * 2
+        if (Math.abs(heightAt(x + Math.round(Math.cos(aa) * 2), z + Math.round(Math.sin(aa) * 2)) - h) > 1) rough = true
+      }
+      if (rough) continue
+      out.push({ x: x + 0.5, y: h + 1, z: z + 0.5 })
+    }
+    return out
+  }, [])
+
   useFrame(() => {
-    lights.current.forEach((l) => l && (l.intensity = 11 * skyPalette.lantern + 1.2))
-    sprites.current.forEach((s) => s && (s.material.opacity = 0.25 + skyPalette.lantern * 0.4))
+    lights.current.forEach((l) => l && (l.intensity = 9 * skyPalette.lantern + 0.6))
+    sprites.current.forEach((s) => s && (s.material.opacity = 0.22 + skyPalette.lantern * 0.5))
   })
 
   return (
     <group>
-      {lanterns.map((l, i) => (
+      {spots.map((l, i) => (
         <group key={i} position={[l.x, l.y, l.z]}>
-          {[
-            { r: 0.13, h: 0.62, pos: [0, 0.06, 0] as const, tilt: 0 },
-            { r: 0.09, h: 0.44, pos: [0.17, 0.03, 0.05] as const, tilt: 0.18 },
-            { r: 0.075, h: 0.34, pos: [-0.15, 0.02, -0.06] as const, tilt: -0.2 },
-            { r: 0.06, h: 0.26, pos: [0.05, 0.02, -0.16] as const, tilt: 0.32 },
-          ].map((shard, k) => (
-            <group key={k} position={shard.pos} rotation={[shard.tilt, k * 0.9, shard.tilt * 0.6]}>
-              <mesh position={[0, shard.h * 0.36, 0]}>
-                <cylinderGeometry args={[shard.r * 0.82, shard.r, shard.h * 0.72, 6, 1]} />
-                <meshStandardMaterial
-                  color="#bda6ff"
-                  emissive="#7a45e6"
-                  emissiveIntensity={0.85}
-                  roughness={0.18}
-                  metalness={0.45}
-                  flatShading
-                />
-              </mesh>
-              <mesh position={[0, shard.h * 0.72 + shard.h * 0.17, 0]}>
-                <coneGeometry args={[shard.r * 0.82, shard.h * 0.34, 6]} />
-                <meshStandardMaterial
-                  color="#d8c8ff"
-                  emissive="#9a6bff"
-                  emissiveIntensity={0.9}
-                  roughness={0.12}
-                  metalness={0.5}
-                  flatShading
-                />
-              </mesh>
-            </group>
-          ))}
-          <sprite
-            ref={(el) => {
-              if (el) sprites.current[i] = el
-            }}
-            scale={[1.8, 1.8, 1]}
-            position={[0, 0.4, 0]}
-          >
-            <spriteMaterial map={glow} transparent opacity={0.4} depthWrite={false} blending={THREE.AdditiveBlending} />
+          <mesh position={[0, 0.95, 0]}>
+            <cylinderGeometry args={[0.075, 0.1, 1.9, 6]} />
+            <meshStandardMaterial color="#3b2b22" roughness={0.9} />
+          </mesh>
+          <mesh position={[0, 1.98, 0]}>
+            <boxGeometry args={[0.34, 0.36, 0.34]} />
+            <meshStandardMaterial
+              color="#ffd9a0"
+              emissive="#ffab5e"
+              emissiveIntensity={1.6 * (0.5 + skyPalette.lantern * 0.9)}
+              roughness={0.4}
+            />
+          </mesh>
+          <sprite ref={(el) => el && (sprites.current[i] = el)} position={[0, 1.98, 0]} scale={[2.4, 2.4, 1]}>
+            <spriteMaterial map={glow} transparent depthWrite={false} blending={THREE.AdditiveBlending} />
           </sprite>
-          <pointLight
-            ref={(el) => {
-              if (el) lights.current[i] = el
-            }}
-            position={[0, 0.4, 0]}
-            intensity={11}
-            distance={12}
-            decay={2}
-            color="#ffb46b"
-          />
+          {i < 4 && (
+            <pointLight
+              ref={(el) => el && (lights.current[i] = el)}
+              position={[0, 2.1, 0]}
+              color="#ffb877"
+              distance={13}
+              decay={1.7}
+              intensity={1.4}
+            />
+          )}
         </group>
       ))}
     </group>
@@ -260,8 +259,11 @@ function waveTexture(seed: number) {
   return tex
 }
 
+/** The sea beyond the loaded chunks: one big plane at the water level that
+ *  follows the player, so the horizon reads as water instead of void. */
 export function Water() {
   const { map, sparkle } = useMemo(() => ({ map: waveTexture(7), sparkle: waveTexture(31) }), [])
+  const group = useRef<THREE.Group>(null)
   const base = useMemo(
     () => new THREE.MeshStandardMaterial({ map, color: '#4f93bd', roughness: 0.16, metalness: 0.45, envMapIntensity: 1.1 }),
     [map],
@@ -276,15 +278,19 @@ export function Water() {
     map.offset.y += dt * 0.003
     sparkle.offset.x -= dt * 0.004
     sparkle.offset.y += dt * 0.007
+    if (group.current) {
+      group.current.position.x = playerPos.x
+      group.current.position.z = playerPos.z
+    }
   })
 
-  const y = WORLD.seaLevel + 0.85
+  const y = WATER_Y + 0.9
   return (
-    <group>
-      <mesh rotation-x={-Math.PI / 2} position={[WORLD.W / 2, y, WORLD.D / 2]} material={base}>
+    <group ref={group}>
+      <mesh rotation-x={-Math.PI / 2} position={[0, y, 0]} material={base}>
         <planeGeometry args={[2600, 2600, 1, 1]} />
       </mesh>
-      <mesh rotation-x={-Math.PI / 2} position={[WORLD.W / 2, y + 0.03, WORLD.D / 2]} material={sheen}>
+      <mesh rotation-x={-Math.PI / 2} position={[0, y + 0.03, 0]} material={sheen}>
         <planeGeometry args={[2600, 2600, 1, 1]} />
       </mesh>
     </group>
@@ -293,7 +299,24 @@ export function Water() {
 
 /** A sheet of falling water with a scrolling streak texture and foam at the foot. */
 export function Waterfall() {
-  const wf = null as { x: number; z: number; top: number; bottom: number; angle: number } | null
+  const wf = useMemo(() => {
+    const sp = world.spawn
+    let best: { x: number; z: number; top: number; bottom: number; angle: number } | null = null
+    for (let r = 8; r < 46; r += 2)
+      for (let a = 0; a < 32; a++) {
+        const ang = (a / 32) * Math.PI * 2
+        const x = Math.round(sp.x + Math.cos(ang) * r)
+        const z = Math.round(sp.z + Math.sin(ang) * r)
+        const top = heightAt(x, z)
+        if (top <= WATER_Y + 2) continue
+        const bx = Math.round(x + Math.cos(ang) * 2)
+        const bz = Math.round(z + Math.sin(ang) * 2)
+        const drop = top - heightAt(bx, bz)
+        if (drop >= 3 && (!best || drop > top - heightAt(best.x + Math.cos(best.angle) * 2, best.z + Math.sin(best.angle) * 2)))
+          best = { x, z, top, bottom: heightAt(bx, bz), angle: ang }
+      }
+    return best
+  }, [])
   const streak = useMemo(() => {
     const c = document.createElement('canvas')
     c.width = 64
@@ -343,7 +366,10 @@ export function Waterfall() {
   const midY = (wf.top + wf.bottom) / 2
 
   return (
-    <group position={[wf.x, midY, wf.z]} rotation={[0, -wf.angle + Math.PI / 2, 0]}>
+    <group
+      position={[wf.x + Math.cos(wf.angle) * 0.9, midY, wf.z + Math.sin(wf.angle) * 0.9]}
+      rotation={[0, -wf.angle + Math.PI / 2, 0]}
+    >
       <mesh>
         <planeGeometry args={[2.4, height]} />
         <meshStandardMaterial

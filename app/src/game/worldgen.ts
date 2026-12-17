@@ -78,10 +78,15 @@ function rawHeight(x: number, z: number): number {
   // Rolling ground close to the player: the clearing stays level enough to
   // build on, but small rises and shallow dips start a few steps out instead
   // of a bare plate with the relief pushed to the horizon.
-  const roll = (fbm(x * 0.034, z * 0.034, WORLD_SEED + 307, 3) - 0.5) * 5
+  const roll = (fbm(x * 0.034, z * 0.034, WORLD_SEED + 307, 3) - 0.5) * 4.2
   const tr = Math.min(1, Math.max(0, (d - 10) / 16))
   const rollW = tr * tr * (3 - 2 * tr)
-  return flat + (natural - flat) * blend + roll * rollW
+  // High-frequency wobble: without it every height contour runs as a long
+  // straight staircase edge, which is what read as a terrace band.
+  const grit = (fbm(x * 0.21, z * 0.21, WORLD_SEED + 401, 2) - 0.5) * 1.5
+  const tg = Math.min(1, Math.max(0, (d - 6) / 12))
+  const gritW = tg * tg * (3 - 2 * tg)
+  return flat + (natural - flat) * blend + roll * rollW + grit * gritW
 }
 
 /**
@@ -228,7 +233,7 @@ interface Rock {
 }
 
 function rockInCell(cellX: number, cellZ: number): Rock | null {
-  if (hash2(cellX, cellZ, WORLD_SEED + 901) > 0.34) return null
+  if (hash2(cellX, cellZ, WORLD_SEED + 901) > 0.3) return null
   const x = cellX * ROCK_CELL + 2 + Math.floor(hash2(cellX, cellZ, WORLD_SEED + 902) * (ROCK_CELL - 4))
   const z = cellZ * ROCK_CELL + 2 + Math.floor(hash2(cellX, cellZ, WORLD_SEED + 903) * (ROCK_CELL - 4))
   const h = heightAt(x, z)
@@ -236,7 +241,7 @@ function rockInCell(cellX: number, cellZ: number): Rock | null {
   if (surfaceBlock(x, z, h) !== B.grass) return null
   const sp = spawnPoint()
   if (Math.hypot(x - sp.x, z - sp.z) < 13) return null
-  return { x, z, h, size: 0.45 + hash2(cellX, cellZ, WORLD_SEED + 904) * 0.55 }
+  return { x, z, h, size: 0.3 + hash2(cellX, cellZ, WORLD_SEED + 904) * 0.4 }
 }
 
 /** A small stone outcrop, low enough to step over or walk around. */
@@ -247,16 +252,27 @@ function stampRock(r: Rock, ox: number, oz: number, set: (lx: number, y: number,
     if (lx < 0 || lx >= CHUNK || lz < 0 || lz >= CHUNK || y < 0 || y >= H) return
     set(lx, y, lz, id)
   }
-  const rad = 1.1 + r.size * 1.7
-  const height = 1 + Math.round(r.size * 2.4)
-  const reach = Math.ceil(rad)
-  for (let dx = -reach; dx <= reach; dx++)
-    for (let dz = -reach; dz <= reach; dz++) {
-      const d = Math.hypot(dx, dz) / rad
-      if (d > 1) continue
-      const top = Math.round(height * Math.sqrt(Math.max(0, 1 - d * d)))
-      for (let y = 1; y <= top; y++) put(r.x + dx, r.h + y, r.z + dz, B.stone)
-    }
+  // A cluster of three or four small rough boulders, half sunk in the grass,
+  // instead of one dome that reads as a slab.
+  const count = 3 + Math.floor(hash2(r.x, r.z, WORLD_SEED + 905) * 2)
+  for (let i = 0; i < count; i++) {
+    const a = hash2(r.x + i, r.z, WORLD_SEED + 906) * Math.PI * 2
+    const dist = hash2(r.x, r.z + i, WORLD_SEED + 907) * 1.7
+    const bx = r.x + Math.round(Math.cos(a) * dist)
+    const bz = r.z + Math.round(Math.sin(a) * dist)
+    const base = heightAt(bx, bz)
+    const rad = 0.75 + hash2(bx, bz, WORLD_SEED + 908) * 0.55
+    const height = 1 + Math.round(hash2(bz, bx, WORLD_SEED + 909) * 1.4)
+    const reach = Math.ceil(rad)
+    for (let dx = -reach; dx <= reach; dx++)
+      for (let dz = -reach; dz <= reach; dz++) {
+        const jitter = hash2(bx + dx, bz + dz, WORLD_SEED + 910) * 0.35
+        const d = Math.hypot(dx, dz) / (rad + jitter)
+        if (d > 1) continue
+        const top = Math.round(height * Math.sqrt(Math.max(0, 1 - d * d)))
+        for (let y = 0; y <= top; y++) put(bx + dx, base + y, bz + dz, B.stone)
+      }
+  }
 }
 
 export function generateChunk(cx: number, cz: number): Uint8Array {

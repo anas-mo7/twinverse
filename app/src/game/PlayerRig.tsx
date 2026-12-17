@@ -278,8 +278,10 @@ export function LocalPlayer({ cfg }: { cfg: PlayerConfig }) {
     tryMove('z', phys.vel.z * dt)
     const blocked = Math.abs(phys.pos.x - beforeX) < Math.abs(phys.vel.x * dt) * 0.5 ||
       Math.abs(phys.pos.z - beforeZ) < Math.abs(phys.vel.z * dt) * 0.5
-    // Swimming into a bank: step up one block so he can climb out.
-    if (swimming && moving.current && blocked && !diving && phys.pos.y > surfaceY - 1.9) {
+    // One-block step-up: walking into a rise, or swimming into a bank, lifts
+    // him up instead of stopping him dead.
+    const nearSurface = swimming ? phys.pos.y > surfaceY - 1.9 : phys.onGround
+    if (moving.current && blocked && !diving && nearSurface) {
       const up = phys.pos.y + 1.02
       const free = !world.boxHits(phys.pos.x - PLAYER_W / 2, up, phys.pos.z - PLAYER_W / 2, PLAYER_W, PLAYER_H, PLAYER_W)
       if (free) phys.pos.y = up
