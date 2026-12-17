@@ -132,6 +132,14 @@ class WorldRuntime {
     })
   }
 
+  /** Blocks the aim ray can hit: anything you can see and break, water aside. */
+  targetableAt(x: number, y: number, z: number) {
+    const b = this.get(x, y, z)
+    if (b === 0) return false
+    const def = BLOCKS[b]
+    return !!def && !def.water
+  }
+
   solidAt(x: number, y: number, z: number) {
     const b = this.get(x, y, z)
     if (b === 0) return false

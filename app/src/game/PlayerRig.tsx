@@ -6,9 +6,12 @@ import { Character } from './Character'
 import { world } from './worldRuntime'
 import { controls } from './controls'
 import { playerPos } from './playerPos'
-import { heightAt, WATER_Y } from './worldgen'
+import { heightAt, H, WATER_Y } from './worldgen'
 import { water } from './water'
 import { BLOCKS, B } from './blocks'
+import { castFromScreen, REACH } from './aim'
+import { aimState, miningState } from './aimState'
+import { HOLD_SECONDS, stepMining } from './mining'
 import { net, type PeerState } from '../net/net'
 import { sfx } from './sound'
 import { store, useStore } from '../state/store'
@@ -23,6 +26,10 @@ const JUMP = 8.8
 const SWIM = 2.6
 const BREATH_SECONDS = 16
 
+/** A press that never travels further than this (in pixels) is a tap or a hold;
+ *  past it, the finger is turning the camera and must not build or mine. */
+const TAP_SLOP = 14
+
 interface Phys {
   pos: THREE.Vector3
   vel: THREE.Vector3
@@ -30,15 +37,22 @@ interface Phys {
   facing: number
 }
 
+interface Press {
+  id: number
+  ndcX: number
+  ndcY: number
+  sx: number
+  sy: number
+  moved: number
+  t0: number
+}
+
 export function LocalPlayer({ cfg }: { cfg: PlayerConfig }) {
   const root = useRef<THREE.Group>(null)
-  const ghost = useRef<THREE.Group>(null)
   const { camera, gl } = useThree()
   const moving = useRef(false)
-  const aim = useRef(new THREE.Vector2(0, 0))
-  const ghostAt = useRef<THREE.Vector3 | null>(null)
-  const mode = useStore((s) => s.mode)
-  const block = useStore((s) => s.block)
+  const pressRef = useRef<Press | null>(null)
+  const eye = useMemo(() => new THREE.Vector3(), [])
 
   // Face the camera down the flattest way out of the spawn, so the first
   // thing he sees is open ground rather than a cliff edge.
@@ -78,20 +92,38 @@ export function LocalPlayer({ cfg }: { cfg: PlayerConfig }) {
   useEffect(() => {
     const el = gl.domElement
     const pointers = new Map<number, { x: number; y: number }>()
-    let start = { x: 0, y: 0 }
-    let moved = 0
     let pinchDist = 0
 
     const ndc = (e: PointerEvent) => {
       const r = el.getBoundingClientRect()
-      return new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1)
+      return {
+        x: ((e.clientX - r.left) / r.width) * 2 - 1,
+        y: -((e.clientY - r.top) / r.height) * 2 + 1,
+      }
     }
 
     const down = (e: PointerEvent) => {
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
-      start = { x: e.clientX, y: e.clientY }
-      moved = 0
-      if (pointers.size === 2) {
+      if (pointers.size === 1) {
+        const p = ndc(e)
+        pressRef.current = {
+          id: e.pointerId,
+          ndcX: p.x,
+          ndcY: p.y,
+          sx: e.clientX,
+          sy: e.clientY,
+          moved: 0,
+          // the event's own clock, so a janky frame cannot turn a tap into a hold
+          t0: e.timeStamp,
+        }
+        try {
+          el.setPointerCapture(e.pointerId)
+        } catch {
+          /* capture is a nicety: the handlers still work without it */
+        }
+      } else {
+        // a second finger means pinch-to-zoom, never a build
+        pressRef.current = null
         const [a, b] = Array.from(pointers.values())
         pinchDist = Math.hypot(a.x - b.x, a.y - b.y)
       }
@@ -104,7 +136,15 @@ export function LocalPlayer({ cfg }: { cfg: PlayerConfig }) {
       const dy = e.clientY - p.y
       p.x = e.clientX
       p.y = e.clientY
-      moved += Math.abs(dx) + Math.abs(dy)
+      const press = pressRef.current
+      if (press && press.id === e.pointerId) {
+        press.moved = Math.hypot(e.clientX - press.sx, e.clientY - press.sy)
+        if (press.moved < TAP_SLOP) {
+          const n = ndc(e)
+          press.ndcX = n.x
+          press.ndcY = n.y
+        }
+      }
       if (pointers.size === 2) {
         const [a, b] = Array.from(pointers.values())
         const d = Math.hypot(a.x - b.x, a.y - b.y)
@@ -117,15 +157,21 @@ export function LocalPlayer({ cfg }: { cfg: PlayerConfig }) {
       const sens = store.get().sens
       controls.cam.yaw -= dx * 0.0075 * sens
       controls.cam.pitch = THREE.MathUtils.clamp(controls.cam.pitch + dy * 0.0062 * sens, 0.04, 1.15)
-      aim.current.copy(ndc(e))
     }
 
     const up = (e: PointerEvent) => {
       pointers.delete(e.pointerId)
-      if (moved < 12) {
-        aim.current.copy(ndc(e))
-        controls.tap = { x: aim.current.x, y: aim.current.y, mode: store.get().mode }
+      const press = pressRef.current
+      if (press && press.id === e.pointerId) {
+        // A tap places only when the press was too short to have started
+        // breaking. Once mining has begun the release is not a build.
+        const held = (e.timeStamp - press.t0) / 1000
+        if (press.moved < TAP_SLOP && held < HOLD_SECONDS) {
+          controls.tap = { x: press.ndcX, y: press.ndcY }
+        }
+        pressRef.current = null
       }
+      if (pointers.size < 2) pinchDist = 0
     }
 
     el.addEventListener('pointerdown', down)
@@ -148,6 +194,12 @@ export function LocalPlayer({ cfg }: { cfg: PlayerConfig }) {
       if (e.code === 'Space') controls.jump = true
     }
     const ku = (e: KeyboardEvent) => keys.delete(e.code)
+    // sprint on shift, the way a keyboard player expects
+    const sync = () => {
+      controls.move.sprint = keys.has('ShiftLeft') || keys.has('ShiftRight')
+    }
+    window.addEventListener('keydown', sync)
+    window.addEventListener('keyup', sync)
     window.addEventListener('keydown', kd)
     window.addEventListener('keyup', ku)
     const id = window.setInterval(() => {
@@ -168,6 +220,8 @@ export function LocalPlayer({ cfg }: { cfg: PlayerConfig }) {
     return () => {
       window.removeEventListener('keydown', kd)
       window.removeEventListener('keyup', ku)
+      window.removeEventListener('keydown', sync)
+      window.removeEventListener('keyup', sync)
       window.clearInterval(id)
     }
   }, [])
@@ -180,8 +234,27 @@ export function LocalPlayer({ cfg }: { cfg: PlayerConfig }) {
     return () => window.clearInterval(id)
   }, [phys])
 
-  type Hit = { x: number; y: number; z: number; nx: number; ny: number; nz: number; dist: number } | null
-  const rayHit = useMemo(() => ({ hit: null as Hit }), [])
+  /** True when a block cell would sit inside his own body. */
+  const insideBody = (cx: number, cy: number, cz: number) => {
+    const eps = 1e-3
+    const px0 = phys.pos.x - PLAYER_W / 2
+    const px1 = phys.pos.x + PLAYER_W / 2
+    const py0 = phys.pos.y
+    const py1 = phys.pos.y + PLAYER_H
+    const pz0 = phys.pos.z - PLAYER_W / 2
+    const pz1 = phys.pos.z + PLAYER_W / 2
+    return (
+      px1 > cx + eps && px0 < cx + 1 - eps && py1 > cy + eps && py0 < cy + 1 - eps && pz1 > cz + eps && pz0 < cz + 1 - eps
+    )
+  }
+
+  /** A cell a block can actually be placed in. */
+  const cellFree = (cx: number, cy: number, cz: number) => {
+    if (cy < 0 || cy >= H - 1) return false
+    const there = world.get(cx, cy, cz)
+    if (there !== 0 && !BLOCKS[there]?.water) return false
+    return !insideBody(cx, cy, cz)
+  }
 
   useFrame((state, rawDt) => {
     const dt = Math.min(rawDt, 1 / 24)
@@ -344,54 +417,49 @@ export function LocalPlayer({ cfg }: { cfg: PlayerConfig }) {
     camera.position.lerp(camPos, 1 - Math.pow(0.0006, dt))
     camera.lookAt(target)
 
-    // ---- aim ray, ghost preview, tap action
-    const raycaster = new THREE.Raycaster()
-    raycaster.setFromCamera(aim.current, camera)
-    const o = raycaster.ray.origin
-    const d = raycaster.ray.direction
-    const hit = world.raycast(o, d, 16)
-    rayHit.hit = hit
+    // ---- aim: the ray starts at his eyes, so he can never build behind his
+    // own back, and it keeps the exact screen point he is touching.
+    const press = pressRef.current
+    const now = performance.now()
+    const pressing = !!press && press.moved < TAP_SLOP
+    const dragging = !!press && press.moved >= TAP_SLOP
+    const holding = pressing && now - press!.t0 >= HOLD_SECONDS * 1000
+    const aimX = pressing ? press!.ndcX : 0
+    const aimY = pressing ? press!.ndcY : 0
 
-    let gx = 0
-    let gy = 0
-    let gz = 0
-    let show = false
+    eye.set(phys.pos.x, phys.pos.y + 1.45, phys.pos.z)
+    const hit = castFromScreen(camera, eye, aimX, aimY, (x, y, z) => world.targetableAt(x, y, z), REACH)
+
+    aimState.hit = hit
+    aimState.showGhost = !!hit && !dragging
     if (hit) {
-      const distToPlayer = Math.hypot(hit.x + 0.5 - phys.pos.x, hit.y + 0.5 - (phys.pos.y + 1), hit.z + 0.5 - phys.pos.z)
-      if (distToPlayer < 8.5) {
-        const build = store.get().mode === 'build'
-        gx = hit.x + (build ? hit.nx : 0)
-        gy = hit.y + (build ? hit.ny : 0)
-        gz = hit.z + (build ? hit.nz : 0)
-        show = true
-      }
-    }
-    if (ghost.current) {
-      ghost.current.visible = show
-      if (show) ghost.current.position.set(gx + 0.5, gy + 0.5, gz + 0.5)
+      const tx = hit.x + hit.nx
+      const ty = hit.y + hit.ny
+      const tz = hit.z + hit.nz
+      aimState.target = { x: tx, y: ty, z: tz }
+      aimState.canPlace = cellFree(tx, ty, tz)
+    } else {
+      aimState.target = null
+      aimState.canPlace = false
     }
 
+    // ---- breaking: hold on a block, cracks build up, it shatters
+    stepMining(dt, hit, holding)
+
+    // ---- placing: a tap on a face fills the cell in front of it
     const tap = controls.tap
     if (tap) {
       controls.tap = null
-      if (show) {
-        const build = tap.mode === 'build'
-        const targetBlock = world.get(gx, gy, gz)
-        if (build) {
-          const blockedByPlayer = world.boxHits(gx + 0.02, gy + 0.02, gz + 0.02, 0.96, 0.96, 0.96)
-          if (targetBlock === 0 && !blockedByPlayer) {
-            world.set(gx, gy, gz, store.get().block)
-            net.sendEdit(gx, gy, gz, store.get().block)
-            sfx.place()
-          }
-        } else if (targetBlock !== 0) {
-          // never delete the ground straight under the player
-          const under = Math.floor(phys.pos.x) === gx && Math.floor(phys.pos.z) === gz && gy <= phys.pos.y
-          if (!under) {
-            world.set(gx, gy, gz, 0)
-            net.sendEdit(gx, gy, gz, 0)
-            sfx.break()
-          }
+      const t = castFromScreen(camera, eye, tap.x, tap.y, (x, y, z) => world.targetableAt(x, y, z), REACH)
+      if (t) {
+        const tx = t.x + t.nx
+        const ty = t.y + t.ny
+        const tz = t.z + t.nz
+        if (cellFree(tx, ty, tz)) {
+          const id = store.get().block
+          world.set(tx, ty, tz, id)
+          net.sendEdit(tx, ty, tz, id)
+          sfx.place()
         }
       }
     }
@@ -401,26 +469,14 @@ export function LocalPlayer({ cfg }: { cfg: PlayerConfig }) {
   const showBubble = bubble && bubble.from === cfg.id
 
   return (
-    <>
-      <group ref={root}>
-        <Character cfg={cfg} movingRef={moving} />
-        {showBubble && (
-          <Html position={[0, 2.5, 0]} center distanceFactor={9} zIndexRange={[20, 0]}>
-            <div className="tv-bubble">{bubble!.text}</div>
-          </Html>
-        )}
-      </group>
-      <group ref={ghost} visible={false}>
-        <mesh>
-          <boxGeometry args={[1.03, 1.03, 1.03]} />
-          <meshBasicMaterial color={mode === 'build' ? '#b9a5ff' : '#ff8f9a'} transparent opacity={0.22} depthWrite={false} />
-        </mesh>
-        <lineSegments>
-          <edgesGeometry args={[new THREE.BoxGeometry(1.03, 1.03, 1.03)]} />
-          <lineBasicMaterial color={mode === 'build' ? '#efe7ff' : '#ffd0d4'} transparent opacity={0.95} />
-        </lineSegments>
-      </group>
-    </>
+    <group ref={root}>
+      <Character cfg={cfg} movingRef={moving} />
+      {showBubble && (
+        <Html position={[0, 2.5, 0]} center distanceFactor={9} zIndexRange={[20, 0]}>
+          <div className="tv-bubble">{bubble!.text}</div>
+        </Html>
+      )}
+    </group>
   )
 }
 
@@ -482,3 +538,17 @@ export function RemotePlayer() {
     </group>
   )
 }
+
+// exposed for the screenshot pass: what the aim ray resolved to this frame
+;(window as unknown as { __tvAim?: () => unknown }).__tvAim = () => ({
+  hit: aimState.hit,
+  target: aimState.target,
+  canPlace: aimState.canPlace,
+  mining: {
+    active: miningState.active,
+    has: miningState.has,
+    at: [miningState.x, miningState.y, miningState.z],
+    progress: +miningState.progress.toFixed(3),
+    stage: miningState.stage,
+  },
+})

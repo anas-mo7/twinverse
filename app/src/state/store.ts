@@ -1,15 +1,37 @@
 import { useSyncExternalStore } from 'react'
 import type { PlayerId } from '../config'
+import { DEFAULT_HOTBAR } from '../game/blocks'
 
 export type Phase = 'login' | 'world'
 export type NetState = 'idle' | 'connecting' | 'online' | 'offline'
-export type BuildMode = 'build' | 'break'
 
 export interface ChatMessage {
   id: string
   from: PlayerId
   text: string
   ts: number
+}
+
+export const HOTBAR_SLOTS = 9
+const HOTBAR_KEY = 'twinverse.hotbar.v1'
+
+function loadHotbar(): number[] {
+  const fallback = DEFAULT_HOTBAR.slice(0, HOTBAR_SLOTS)
+  while (fallback.length < HOTBAR_SLOTS) fallback.push(DEFAULT_HOTBAR[0])
+  try {
+    const raw = localStorage.getItem(HOTBAR_KEY)
+    if (!raw) return fallback
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return fallback
+    const out = fallback.slice()
+    for (let i = 0; i < HOTBAR_SLOTS; i++) {
+      const v = Number(parsed[i])
+      if (Number.isFinite(v) && v > 0) out[i] = v
+    }
+    return out
+  } catch {
+    return fallback
+  }
 }
 
 export interface AppState {
@@ -22,8 +44,13 @@ export interface AppState {
   chat: ChatMessage[]
   bubble: { from: PlayerId; text: string; until: number } | null
   typing: boolean
-  mode: BuildMode
+  /** Nine block ids, Minecraft style. */
+  hotbar: number[]
+  /** Selected slot, 0..8. */
+  slot: number
+  /** The block a tap will place: hotbar[slot]. */
   block: number
+  inventoryOpen: boolean
   chatOpen: boolean
   settingsOpen: boolean
   quality: 'high' | 'light'
@@ -33,6 +60,8 @@ export interface AppState {
   version: number
   onlineCount: number
 }
+
+const hotbar0 = loadHotbar()
 
 const initial: AppState = {
   phase: 'login',
@@ -44,8 +73,10 @@ const initial: AppState = {
   chat: [],
   bubble: null,
   typing: false,
-  mode: 'build',
-  block: 1,
+  hotbar: hotbar0,
+  slot: 0,
+  block: hotbar0[0],
+  inventoryOpen: false,
   chatOpen: false,
   settingsOpen: false,
   quality: 'high',
@@ -86,9 +117,28 @@ class Store {
   bumpWorld() {
     this.set({ version: this.state.version + 1 })
   }
+
+  /** Picks a bar slot and makes its block the one a tap places. */
+  selectSlot(i: number) {
+    const slot = Math.max(0, Math.min(HOTBAR_SLOTS - 1, i))
+    this.set({ slot, block: this.state.hotbar[slot] })
+  }
+
+  /** Puts a block into the selected slot, the way Minecraft's inventory does. */
+  assignBlock(id: number) {
+    const hotbar = this.state.hotbar.slice()
+    hotbar[this.state.slot] = id
+    this.set({ hotbar, block: id })
+    try {
+      localStorage.setItem(HOTBAR_KEY, JSON.stringify(hotbar))
+    } catch {
+      /* storage blocked: the bar still works for this session */
+    }
+  }
 }
 
 export const store = new Store()
+;(window as unknown as { __tvStore?: Store }).__tvStore = store
 
 export function useStore<T>(sel: (s: AppState) => T): T {
   return useSyncExternalStore(store.subscribe, () => sel(store.getSnapshot()), () => sel(store.getSnapshot()))

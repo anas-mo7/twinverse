@@ -5,6 +5,7 @@ import { Chunks } from './Chunks'
 import { Underwater } from './Underwater'
 import { Flora } from './Flora'
 import { LocalPlayer, RemotePlayer } from './PlayerRig'
+import { Chips, MiningOverlay } from './Mining'
 import { PLAYERS, type PlayerId } from '../config'
 import { useStore } from '../state/store'
 
@@ -38,6 +39,8 @@ export function Scene({ me }: { me: PlayerId }) {
       <Flora />
       <LocalPlayer cfg={PLAYERS[me]} />
       <RemotePlayer />
+      <MiningOverlay />
+      <Chips />
     </Canvas>
   )
 }

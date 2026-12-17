@@ -3,7 +3,7 @@ import { PLAYERS, type PlayerId } from '../config'
 import { store, useStore } from '../state/store'
 import { controls } from '../game/controls'
 import { net } from '../net/net'
-import { HOTBAR, BLOCKS, blockColor } from '../game/blocks'
+import { Hotbar } from './Hotbar'
 import { showBubble } from '../App'
 import { sfx } from '../game/sound'
 import { water } from '../game/water'
@@ -221,10 +221,15 @@ function BreathMeter() {
 }
 
 export function Hud({ me }: { me: PlayerId }) {
-  const mode = useStore((s) => s.mode)
-  const block = useStore((s) => s.block)
   const chatOpen = useStore((s) => s.chatOpen)
   const settingsOpen = useStore((s) => s.settingsOpen)
+  const inventoryOpen = useStore((s) => s.inventoryOpen)
+  const [hint, setHint] = useState(true)
+
+  useEffect(() => {
+    const id = window.setTimeout(() => setHint(false), 14000)
+    return () => window.clearTimeout(id)
+  }, [])
 
   return (
     <>
@@ -239,16 +244,12 @@ export function Hud({ me }: { me: PlayerId }) {
         </svg>
       </button>
 
+      <div className="tv-cross" aria-hidden="true">
+        <i />
+        <i />
+      </div>
+
       <div className="tv-actions">
-        <button
-          className={`tv-btn tv-btn-mode ${mode === 'break' ? 'is-break' : ''}`}
-          onClick={() => {
-            sfx.click()
-            store.set({ mode: mode === 'build' ? 'break' : 'build' })
-          }}
-        >
-          {mode === 'build' ? 'بناء' : 'تكسر'}
-        </button>
         <button
           className="tv-btn tv-btn-jump"
           onPointerDown={() => {
@@ -268,22 +269,11 @@ export function Hud({ me }: { me: PlayerId }) {
         </button>
       </div>
 
-      <div className="tv-hotbar">
-        {HOTBAR.map((id) => (
-          <button
-            key={id}
-            className={`tv-slot ${block === id ? 'is-on' : ''}`}
-            onClick={() => {
-              sfx.click()
-              store.set({ block: id, mode: 'build' })
-            }}
-          >
-            <span className="tv-swatch" style={{ background: blockColor(id) }} />
-            <span className="tv-slot-name">{BLOCKS[id].name}</span>
-          </button>
-        ))}
-      </div>
+      {hint && !inventoryOpen && !chatOpen && (
+        <div className="tv-hint tv-hint-build">دوس مطول على البلوك عشان تكسره · دوسة خفيفة تحط بلوك</div>
+      )}
 
+      <Hotbar />
       <Joystick />
       <BreathMeter />
       <ChatDrawer me={me} />

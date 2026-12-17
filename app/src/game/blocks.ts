@@ -405,14 +405,28 @@ function drawTile(ctx: CanvasRenderingContext2D, id: number) {
 }
 
 let atlasTexture: THREE.CanvasTexture | null = null
+let atlasCanvas: HTMLCanvasElement | null = null
 
-export function getAtlas(): THREE.CanvasTexture {
-  if (atlasTexture) return atlasTexture
+export function getAtlasCanvas(): HTMLCanvasElement {
+  if (atlasCanvas) return atlasCanvas
   const canvas = document.createElement('canvas')
   canvas.width = SIZE_W
   canvas.height = SIZE_H
   const ctx = canvas.getContext('2d')!
   for (let i = 0; i < COLS * ROWS; i++) drawTile(ctx, i)
+  atlasCanvas = canvas
+  return canvas
+}
+
+/** Pixel rect of one atlas tile, for drawing block icons in the HUD. */
+export function tileRect(tile: number): [number, number, number, number] {
+  const [x, y] = tileAt(tile)
+  return [x, y, TILE, TILE]
+}
+
+export function getAtlas(): THREE.CanvasTexture {
+  if (atlasTexture) return atlasTexture
+  const canvas = getAtlasCanvas()
   const tex = new THREE.CanvasTexture(canvas)
   tex.magFilter = THREE.NearestFilter
   tex.generateMipmaps = false
@@ -478,12 +492,41 @@ export const BLOCKS: Record<number, BlockDef> = {
   12: { id: 12, key: 'brick', name: 'طوب', top: T.brick, side: T.brick, bottom: T.brick, solid: true, tintJitter: 0.04 },
   14: { id: 14, key: 'water', name: 'مية', top: T.water, side: T.water, bottom: T.water, solid: false, water: true, tintJitter: 0 },
   13: { id: 13, key: 'snow', name: 'تلج', top: T.snow, side: T.snow, bottom: T.snow, solid: true, tintJitter: 0.02 },
-  15: { id: 15, key: 'leavesWarm', name: 'ورق', top: T.leavesWarm, side: T.leavesWarm, bottom: T.leavesWarm, solid: true, cutout: true, tintJitter: 0.07 },
-  16: { id: 16, key: 'leavesTeal', name: 'ورق', top: T.leavesTeal, side: T.leavesTeal, bottom: T.leavesTeal, solid: true, cutout: true, tintJitter: 0.07 },
+  15: { id: 15, key: 'leavesWarm', name: 'ورق دافي', top: T.leavesWarm, side: T.leavesWarm, bottom: T.leavesWarm, solid: true, cutout: true, tintJitter: 0.07 },
+  16: { id: 16, key: 'leavesTeal', name: 'ورق بحري', top: T.leavesTeal, side: T.leavesTeal, bottom: T.leavesTeal, solid: true, cutout: true, tintJitter: 0.07 },
   17: { id: 17, key: 'mossStone', name: 'حجر طحلب', top: T.stoneMoss, side: T.stoneMoss, bottom: T.stone, solid: true, tintJitter: 0.05 },
 }
 
-export const HOTBAR = [B.grass, B.stone, B.planks, B.log, B.glass, B.crystal, B.heart, B.brick]
+// ---------------------------------------------------------------------------
+// Mining time per block, in seconds with a bare hand. Soft ground gives quickly,
+// stone and crystal take real work, leaves and glass barely hold at all.
+// ---------------------------------------------------------------------------
+
+export const HARDNESS: Record<number, number> = {
+  [B.leaves]: 0.3,
+  [B.leavesWarm]: 0.3,
+  [B.leavesTeal]: 0.3,
+  [B.glass]: 0.45,
+  [B.sand]: 0.55,
+  [B.snow]: 0.5,
+  [B.dirt]: 0.6,
+  [B.grass]: 0.7,
+  [B.heart]: 0.9,
+  [B.planks]: 1.1,
+  [B.log]: 1.35,
+  [B.path]: 1.6,
+  [B.brick]: 1.8,
+  [B.stone]: 2.1,
+  [B.mossStone]: 2.1,
+  [B.crystal]: 2.6,
+}
+
+export function hardnessOf(id: number): number {
+  return HARDNESS[id] ?? 1
+}
+
+/** The nine blocks he starts with in the bar. */
+export const DEFAULT_HOTBAR: number[] = [B.grass, B.dirt, B.stone, B.planks, B.log, B.glass, B.crystal, B.brick, B.sand]
 
 const geomCache = new Map<number, THREE.BufferGeometry>()
 

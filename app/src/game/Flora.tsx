@@ -154,4 +154,3 @@ export function Flora() {
   )
 }
 
-export { BLOCKS }
