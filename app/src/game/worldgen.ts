@@ -234,35 +234,42 @@ export function fallSite() {
 
 function stampFall(ox: number, oz: number, set: (wx: number, y: number, wz: number, id: number) => void) {
   const s = fallSite()
-  const top = s.base + 6
-  for (let dx = -FALL_R; dx <= FALL_R; dx++)
-    for (let dz = -FALL_R; dz <= FALL_R; dz++) {
-      const d = Math.hypot(dx, dz) / FALL_R
-      if (d > 1) continue
+  const crest = s.base + 5
+  // A rock outcrop with one flat vertical face on the +x side, so the water
+  // sheet has something to fall down instead of hanging in the air.
+  for (let dx = -3; dx <= 2; dx++)
+    for (let dz = -3; dz <= 3; dz++) {
       const wx = s.x + dx
       const wz = s.z + dz
       const ground = heightAt(wx, wz)
-      const h = s.base + Math.round(6 * Math.sqrt(Math.max(0, 1 - d * d)))
-      for (let y = Math.min(ground, s.base); y <= h; y++) {
-        const id = y === h ? (d < 0.55 ? B.stone : B.grass) : B.stone
+      const edge = Math.max(Math.abs(dz) - 2, 0) + Math.max(-dx - 2, 0)
+      const h = crest - edge
+      for (let y = Math.min(ground, s.base - 1); y <= h; y++) {
+        const id = y === h && edge === 0 ? B.grass : B.stone
         set(wx, y, wz, id)
       }
-      // water standing in the dip at the top
-      if (d < 0.42) for (let y = h + 1; y <= top; y++) set(wx, y, wz, B.water)
+      for (let y = h + 1; y <= s.base + 8; y++) set(wx, y, wz, 0)
     }
-  // a shallow pool at the foot, flush with the ground
-  for (let dx = 0; dx <= 4; dx++)
-    for (let dz = -2; dz <= 2; dz++) {
-      const d = Math.hypot(dx - 1.5, dz)
-      if (d > 2.4) continue
-      const wx = s.x + FALL_R + dx
+  // the spring at the top, and a channel running to the lip
+  for (let dx = -2; dx <= 1; dx++)
+    for (let dz = -1; dz <= 1; dz++) set(s.x + dx, crest + 1, s.z + dz, B.water)
+  for (let dz = -1; dz <= 1; dz++) set(s.x + 2, crest, s.z + dz, B.water)
+  // the falling column, one block out from the face
+  for (let dz = -1; dz <= 1; dz++)
+    for (let y = s.base + 1; y <= crest; y++) set(s.x + 3, y, s.z + dz, y === crest ? B.water : 0)
+  // a basin cut into the ground at the foot
+  for (let dx = -2; dx <= 4; dx++)
+    for (let dz = -3; dz <= 3; dz++) {
+      const d = Math.hypot(dx - 1, dz) / 3.2
+      if (d > 1) continue
+      const wx = s.x + 3 + dx
       const wz = s.z + dz
       const ground = heightAt(wx, wz)
       if (ground > s.base + 2) continue
-      const floor = s.base - 1
+      const floor = s.base - 2 + Math.round(d * 1.4)
       for (let y = ground; y > floor; y--) if (y > WATER_Y) set(wx, y, wz, 0)
-      set(wx, floor, wz, B.water)
-      set(wx, floor + 1, wz, d < 1.9 ? B.water : 0)
+      set(wx, floor, wz, B.sand)
+      for (let y = floor + 1; y <= s.base - 1; y++) set(wx, y, wz, B.water)
     }
 }
 

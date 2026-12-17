@@ -304,7 +304,7 @@ export function Waterfall() {
   // on its downhill face, from the top of the rock down into the pool.
   const wf = useMemo(() => {
     const s = fallSite()
-    return { x: s.x + 4.05, z: s.z + 0.5, top: s.base + 6, bottom: s.base + 0.2 }
+    return { x: s.x + 3.62, z: s.z + 0.5, top: s.base + 5.3, bottom: s.base + 0.3 }
   }, [])
   const streak = useMemo(() => {
     const c = document.createElement('canvas')
@@ -329,7 +329,7 @@ export function Waterfall() {
     }
     const tex = new THREE.CanvasTexture(c)
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping
-    tex.repeat.set(1.4, 1.6)
+    tex.repeat.set(1, 1)
     tex.colorSpace = THREE.SRGBColorSpace
     return tex
   }, [])
@@ -347,7 +347,7 @@ export function Waterfall() {
   }, [])
 
   useFrame((_, dt) => {
-    streak.offset.y -= dt * 0.9
+    streak.offset.y -= dt * 1.6
   })
 
   if (!wf) return null
@@ -357,19 +357,18 @@ export function Waterfall() {
   return (
     <group position={[wf.x, midY, wf.z]} rotation={[0, Math.PI / 2, 0]}>
       <mesh>
-        <planeGeometry args={[3.0, height]} />
-        <meshStandardMaterial
+        <planeGeometry args={[2.5, height]} />
+        <meshBasicMaterial
           map={streak}
           transparent
-          opacity={0.82}
-          roughness={0.15}
-          metalness={0.2}
+          opacity={0.62}
           side={THREE.DoubleSide}
           depthWrite={false}
-          color="#cfeaff"
+          blending={THREE.AdditiveBlending}
+          color="#e8f7ff"
         />
       </mesh>
-      <sprite position={[0, -height / 2, 0]} scale={[3.4, 2, 1]}>
+      <sprite position={[0.45, -height / 2 - 0.1, 0]} scale={[2.8, 1.4, 1]}>
         <spriteMaterial map={foam} transparent opacity={0.75} depthWrite={false} blending={THREE.AdditiveBlending} />
       </sprite>
     </group>
