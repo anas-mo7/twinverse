@@ -46,7 +46,8 @@ export const PLAYERS: Record<PlayerId, PlayerConfig> = {
   },
 }
 
-/** Shared invite code. The room name is derived from it, so only the two of them meet. */
+/** Demo invite code. It only names the shared room; it is not an access control, and
+ *  it ships inside the public bundle. Real accounts replace it in stage 2. */
 export const INVITE_CODE = 'f9cq-mw6e'
 
 /** Seeded terrain: the same island for both players, every load. */

@@ -91,7 +91,7 @@ export function Login() {
         <div className="tv-brand">
           <div className="tv-brand-mark" />
           <h1>TWINVERSE</h1>
-          <p>عالم خاص بينا احنا الاتنين. محدش تاني بيدخل هنا.</p>
+          <p>نسخة لسه بتتبني. الكود اللي معاك بيمنع الزوار العاديين، لكن لسه مفيش حسابات حقيقية.</p>
         </div>
 
         <div className="tv-cards">
@@ -155,7 +155,7 @@ export function Login() {
         )}
 
         <div className="tv-login-foot">
-          <span className="tv-dot" /> الاتصال مشفر، والدخول بالرقم اللي معاك بس
+          <span className="tv-dot" /> نسخة تجريبية: الكلام والتعديلات بتمشي على سيرفر عام، فأي حد معاه الكود يقدر يدخل
         </div>
       </div>
     </div>
