@@ -5,6 +5,7 @@ import { controls } from '../game/controls'
 import { net } from '../net/net'
 import { HOTBAR, BLOCKS, blockColor } from '../game/blocks'
 import { showBubble } from '../App'
+import { sfx } from '../game/sound'
 
 function Joystick() {
   const base = useRef<HTMLDivElement>(null)
@@ -79,6 +80,7 @@ function ChatDrawer({ me }: { me: PlayerId }) {
     showBubble(me, body)
     net.sendTyping(false)
     setText('')
+    sfx.message()
   }
 
   if (!open) return null
@@ -119,41 +121,118 @@ function ChatDrawer({ me }: { me: PlayerId }) {
   )
 }
 
-export function Hud({ me }: { me: PlayerId }) {
-  const mode = useStore((s) => s.mode)
-  const block = useStore((s) => s.block)
+function Settings({ me }: { me: PlayerId }) {
+  const quality = useStore((s) => s.quality)
+  const sound = useStore((s) => s.sound)
+  const sens = useStore((s) => s.sens)
   const netState = useStore((s) => s.net)
   const peerOnline = useStore((s) => s.peerOnline)
   const peerName = useStore((s) => s.peerName)
-  const chatOpen = useStore((s) => s.chatOpen)
   const meCfg = PLAYERS[me]
 
   return (
-    <>
-      <div className="tv-top">
-        <div className="tv-top-left">
-          <span className="tv-logo">TWINVERSE</span>
-          <span className={`tv-net tv-net-${netState}`}>
-            {netState === 'online' ? 'متصل' : netState === 'connecting' ? 'بيوصل...' : 'مش متصل'}
-          </span>
-        </div>
-        <div className="tv-presence">
-          <span className={`tv-dot ${peerOnline ? 'is-on' : ''}`} />
-          {peerOnline ? `${peerName || 'الطرف التاني'} موجود` : 'مستني الطرف التاني'}
+    <div className="tv-settings">
+      <div className="tv-settings-head">
+        <span>الإعدادات</span>
+        <button onClick={() => store.set({ settingsOpen: false })} aria-label="قفل">×</button>
+      </div>
+
+      <div className="tv-set-row">
+        <span className="tv-set-label">الجرافيك</span>
+        <div className="tv-seg">
+          <button className={quality === 'high' ? 'is-on' : ''} onClick={() => store.set({ quality: 'high' })}>
+            عالي
+          </button>
+          <button className={quality === 'light' ? 'is-on' : ''} onClick={() => store.set({ quality: 'light' })}>
+            خفيف
+          </button>
         </div>
       </div>
+
+      <div className="tv-set-row">
+        <span className="tv-set-label">الصوت</span>
+        <div className="tv-seg">
+          <button className={sound ? 'is-on' : ''} onClick={() => store.set({ sound: true })}>
+            مفتوح
+          </button>
+          <button className={!sound ? 'is-on' : ''} onClick={() => store.set({ sound: false })}>
+            مقفول
+          </button>
+        </div>
+      </div>
+
+      <div className="tv-set-row">
+        <span className="tv-set-label">حساسية الكاميرا</span>
+        <input
+          className="tv-range"
+          type="range"
+          min={0.4}
+          max={2}
+          step={0.1}
+          value={sens}
+          onChange={(e) => store.set({ sens: Number(e.target.value) })}
+        />
+      </div>
+
+      <div className="tv-set-info">
+        <div>
+          <span className={`tv-dot ${netState === 'online' ? 'is-on' : ''}`} />{' '}
+          {netState === 'online' ? 'متصل بالسيرفر' : netState === 'connecting' ? 'بيوصل...' : 'مش متصل'}
+        </div>
+        <div>
+          <span className={`tv-dot ${peerOnline ? 'is-on' : ''}`} />{' '}
+          {peerOnline ? `${peerName || 'الطرف التاني'} موجود` : 'مستني الطرف التاني'}
+        </div>
+        <div className="tv-set-note">نسخة تجريبية · {meCfg.name}</div>
+      </div>
+    </div>
+  )
+}
+
+export function Hud({ me }: { me: PlayerId }) {
+  const mode = useStore((s) => s.mode)
+  const block = useStore((s) => s.block)
+  const chatOpen = useStore((s) => s.chatOpen)
+  const settingsOpen = useStore((s) => s.settingsOpen)
+
+  return (
+    <>
+      <button
+        className="tv-gear"
+        onClick={() => store.set({ settingsOpen: !settingsOpen })}
+        aria-label="الإعدادات"
+      >
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.7">
+          <circle cx="12" cy="12" r="3.2" />
+          <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1.11 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z" />
+        </svg>
+      </button>
 
       <div className="tv-actions">
         <button
           className={`tv-btn tv-btn-mode ${mode === 'break' ? 'is-break' : ''}`}
-          onClick={() => store.set({ mode: mode === 'build' ? 'break' : 'build' })}
+          onClick={() => {
+            sfx.click()
+            store.set({ mode: mode === 'build' ? 'break' : 'build' })
+          }}
         >
-          {mode === 'build' ? 'بناء' : 'تكسير'}
+          {mode === 'build' ? 'بناء' : 'تكسر'}
         </button>
-        <button className="tv-btn tv-btn-jump" onPointerDown={() => (controls.jump = true)}>
+        <button
+          className="tv-btn tv-btn-jump"
+          onPointerDown={() => {
+            controls.jump = true
+          }}
+        >
           قفز
         </button>
-        <button className="tv-btn tv-btn-chat" onClick={() => store.set({ chatOpen: !chatOpen })}>
+        <button
+          className="tv-btn tv-btn-chat"
+          onClick={() => {
+            sfx.click()
+            store.set({ chatOpen: !chatOpen })
+          }}
+        >
           كلام
         </button>
       </div>
@@ -164,6 +243,7 @@ export function Hud({ me }: { me: PlayerId }) {
             key={id}
             className={`tv-slot ${block === id ? 'is-on' : ''}`}
             onClick={() => {
+              sfx.click()
               store.set({ block: id, mode: 'build' })
             }}
           >
@@ -175,9 +255,12 @@ export function Hud({ me }: { me: PlayerId }) {
 
       <Joystick />
       <ChatDrawer me={me} />
-      <div className="tv-hint">
-        اسحب عشان تلف الكاميرا · دوس على المكان عشان تحط أو تكسر · {meCfg.name}
-      </div>
+      {settingsOpen && (
+        <>
+          <div className="tv-scrim" onClick={() => store.set({ settingsOpen: false })} />
+          <Settings me={me} />
+        </>
+      )}
     </>
   )
 }

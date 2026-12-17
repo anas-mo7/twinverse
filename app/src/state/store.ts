@@ -25,6 +25,10 @@ export interface AppState {
   mode: BuildMode
   block: number
   chatOpen: boolean
+  settingsOpen: boolean
+  quality: 'high' | 'light'
+  sound: boolean
+  sens: number
   toast: string | null
   version: number
   onlineCount: number
@@ -43,6 +47,10 @@ const initial: AppState = {
   mode: 'build',
   block: 1,
   chatOpen: false,
+  settingsOpen: false,
+  quality: 'high',
+  sound: true,
+  sens: 1,
   toast: null,
   version: 0,
   onlineCount: 1,

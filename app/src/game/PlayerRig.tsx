@@ -8,6 +8,7 @@ import { controls } from './controls'
 import { boxHitsWorld, raycastVoxels } from './terrain'
 import { BLOCKS, B } from './blocks'
 import { net, type PeerState } from '../net/net'
+import { sfx } from './sound'
 import { store, useStore } from '../state/store'
 import { PLAYERS, type PlayerConfig } from '../config'
 
@@ -85,8 +86,9 @@ export function LocalPlayer({ cfg }: { cfg: PlayerConfig }) {
         pinchDist = d
         return
       }
-      controls.cam.yaw -= dx * 0.006
-      controls.cam.pitch = THREE.MathUtils.clamp(controls.cam.pitch + dy * 0.005, 0.08, 1.15)
+      const sens = store.get().sens
+      controls.cam.yaw -= dx * 0.006 * sens
+      controls.cam.pitch = THREE.MathUtils.clamp(controls.cam.pitch + dy * 0.005 * sens, 0.08, 1.15)
       aim.current.copy(ndc(e))
     }
 
@@ -182,6 +184,7 @@ export function LocalPlayer({ cfg }: { cfg: PlayerConfig }) {
     if (controls.jump && phys.onGround) {
       phys.vel.y = JUMP
       phys.onGround = false
+      sfx.jump()
     }
     controls.jump = false
 
@@ -283,6 +286,7 @@ export function LocalPlayer({ cfg }: { cfg: PlayerConfig }) {
           if (targetBlock === 0 && !blockedByPlayer) {
             world.set(gx, gy, gz, store.get().block)
             net.sendEdit(gx, gy, gz, store.get().block)
+            sfx.place()
           }
         } else if (targetBlock !== 0) {
           // never delete the ground straight under the player
@@ -290,6 +294,7 @@ export function LocalPlayer({ cfg }: { cfg: PlayerConfig }) {
           if (!under) {
             world.set(gx, gy, gz, 0)
             net.sendEdit(gx, gy, gz, 0)
+            sfx.break()
           }
         }
       }
