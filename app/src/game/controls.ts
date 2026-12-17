@@ -8,7 +8,7 @@ export const controls = {
   /** Joystick vector, -1..1 on each axis. */
   move: { x: 0, z: 0 },
   jump: false,
-  cam: { yaw: 0.7, pitch: 0.3, dist: 6.2 } as CameraRig,
+  cam: { yaw: 0.7, pitch: 0.34, dist: 5.2 } as CameraRig,
   /** Screen-space tap waiting to be resolved into a place/break action. */
   tap: null as { x: number; y: number; mode: 'build' | 'break' } | null,
 }

@@ -1,12 +1,14 @@
-import { generateWorld, idx, inBounds, type WorldData } from './terrain'
-import { WORLD_SEED } from '../config'
+import { BLOCKS } from './blocks'
+import { blockAt, spawnPoint, generateChunk, chunkIdx, CHUNK, H } from './worldgen'
 
-const STORAGE_KEY = 'twinverse.world.v1'
+const STORAGE_KEY = 'twinverse.world.v2'
 
 class WorldRuntime {
-  data: WorldData = generateWorld(WORLD_SEED)
+  spawn = spawnPoint()
   edits = new Map<string, number>()
+  chunks = new Map<string, Uint8Array>()
   private listeners = new Set<() => void>()
+  private chunkListeners = new Set<(key: string) => void>()
   private saveTimer: number | null = null
 
   constructor() {
@@ -15,30 +17,81 @@ class WorldRuntime {
 
   subscribe = (fn: () => void) => {
     this.listeners.add(fn)
-    return () => this.listeners.delete(fn)
+    return () => {
+      this.listeners.delete(fn)
+    }
   }
 
-  private emit() {
+  onChunkChange = (fn: (key: string) => void) => {
+    this.chunkListeners.add(fn)
+    return () => {
+      this.chunkListeners.delete(fn)
+    }
+  }
+
+  private emit(key: string) {
+    this.chunkListeners.forEach((l) => l(key))
     this.listeners.forEach((l) => l())
   }
 
+  chunkFor(x: number, z: number) {
+    const cx = Math.floor(x / CHUNK)
+    const cz = Math.floor(z / CHUNK)
+    const key = `${cx},${cz}`
+    let arr = this.chunks.get(key)
+    if (!arr) {
+      arr = generateChunk(cx, cz)
+      this.chunks.set(key, arr)
+      this.applyEditsToChunk(key, cx, cz, arr)
+    }
+    return { key, cx, cz, arr }
+  }
+
+  private applyEditsToChunk(key: string, cx: number, cz: number, arr: Uint8Array) {
+    if (this.edits.size === 0) return
+    const ox = cx * CHUNK
+    const oz = cz * CHUNK
+    for (const [k, b] of this.edits) {
+      const [x, y, z] = k.split(',').map(Number)
+      if (x < ox || x >= ox + CHUNK || z < oz || z >= oz + CHUNK) continue
+      if (y < 0 || y >= H) continue
+      arr[chunkIdx(x - ox, y, z - oz)] = b
+    }
+  }
+
+  dropChunk(key: string) {
+    this.chunks.delete(key)
+  }
+
   get(x: number, y: number, z: number): number {
-    if (!inBounds(x, y, z)) return 0
-    return this.data.voxels[idx(x, y, z)]
+    const xi = Math.floor(x)
+    const yi = Math.floor(y)
+    const zi = Math.floor(z)
+    if (yi < 0 || yi >= H) return 0
+    const edit = this.edits.get(`${xi},${yi},${zi}`)
+    if (edit !== undefined) return edit
+    const cx = Math.floor(xi / CHUNK)
+    const cz = Math.floor(zi / CHUNK)
+    const arr = this.chunks.get(`${cx},${cz}`)
+    if (arr) return arr[chunkIdx(xi - cx * CHUNK, yi, zi - cz * CHUNK)]
+    return blockAt(xi, yi, zi)
   }
 
   set(x: number, y: number, z: number, block: number, persist = true) {
-    if (!inBounds(x, y, z)) return
-    this.data.voxels[idx(x, y, z)] = block
+    if (y < 0 || y >= H) return
     this.edits.set(`${x},${y},${z}`, block)
+    const cx = Math.floor(x / CHUNK)
+    const cz = Math.floor(z / CHUNK)
+    const key = `${cx},${cz}`
+    const arr = this.chunks.get(key)
+    if (arr) arr[chunkIdx(x - cx * CHUNK, y, z - cz * CHUNK)] = block
     if (persist) this.scheduleSave()
-    this.emit()
+    this.emit(key)
   }
 
   applySnapshot(edits: [number, number, number, number][]) {
     edits.forEach(([x, y, z, b]) => this.set(x, y, z, b, false))
     this.scheduleSave()
-    this.emit()
   }
 
   snapshot(): [number, number, number, number][] {
@@ -46,6 +99,48 @@ class WorldRuntime {
       const [x, y, z] = k.split(',').map(Number)
       return [x, y, z, b] as [number, number, number, number]
     })
+  }
+
+  solidAt(x: number, y: number, z: number) {
+    const b = this.get(x, y, z)
+    if (b === 0) return false
+    const def = BLOCKS[b]
+    return !def?.water && !def?.glass
+  }
+
+  /** True when an axis-aligned box overlaps any solid block. */
+  boxHits(x: number, y: number, z: number, w: number, h: number, d: number) {
+    const x0 = Math.floor(x)
+    const x1 = Math.floor(x + w)
+    const y0 = Math.floor(y)
+    const y1 = Math.floor(y + h)
+    const z0 = Math.floor(z)
+    const z1 = Math.floor(z + d)
+    for (let yy = y0; yy <= y1; yy++)
+      for (let zz = z0; zz <= z1; zz++)
+        for (let xx = x0; xx <= x1; xx++) if (this.solidAt(xx, yy, zz)) return true
+    return false
+  }
+
+  raycast(o: { x: number; y: number; z: number }, dir: { x: number; y: number; z: number }, maxDist = 16) {
+    const step = 0.04
+    let px = o.x
+    let py = o.y
+    let pz = o.z
+    let last: { x: number; y: number; z: number } | null = null
+    for (let t = 0; t < maxDist; t += step) {
+      px = o.x + dir.x * t
+      py = o.y + dir.y * t
+      pz = o.z + dir.z * t
+      const bx = Math.floor(px)
+      const by = Math.floor(py)
+      const bz = Math.floor(pz)
+      if (this.solidAt(bx, by, bz)) {
+        return { x: bx, y: by, z: bz, nx: last ? last.x : 0, ny: last ? last.y : 1, nz: last ? last.z : 0, dist: t }
+      }
+      last = { x: bx, y: by, z: bz }
+    }
+    return null
   }
 
   private scheduleSave() {
@@ -66,15 +161,12 @@ class WorldRuntime {
       if (!raw) return
       const parsed = JSON.parse(raw) as [number, number, number, number][]
       if (!Array.isArray(parsed)) return
-      parsed.forEach(([x, y, z, b]) => {
-        if (!inBounds(x, y, z)) return
-        this.data.voxels[idx(x, y, z)] = b
-        this.edits.set(`${x},${y},${z}`, b)
-      })
+      parsed.forEach(([x, y, z, b]) => this.edits.set(`${x},${y},${z}`, b))
     } catch {
-      /* corrupt save: start from the generated island */
+      /* corrupt save: start from the generated land */
     }
   }
 }
 
 export const world = new WorldRuntime()
+;(window as unknown as { __tvWorld?: WorldRuntime }).__tvWorld = world

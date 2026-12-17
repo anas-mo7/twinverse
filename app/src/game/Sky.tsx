@@ -4,6 +4,8 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { Stars, Sparkles } from '@react-three/drei'
 import { WORLD } from '../config'
 import { world } from './worldRuntime'
+import { heightAt, surfaceBlock, WATER_Y } from './worldgen'
+import { B } from './blocks'
 import { DAY_LENGTH, sampleSky, skyPalette } from './dayNight'
 
 /** One clock for the whole world. Starts at dusk so the first look is warm. */
@@ -140,7 +142,7 @@ export function Lights() {
 
 /** Faceted crystal lanterns on the posts around the spawn plateau. */
 export function Lanterns() {
-  const lanterns = world.data.lanterns
+  const lanterns: { x: number; y: number; z: number }[] = []
   const lights = useRef<THREE.PointLight[]>([])
   const sprites = useRef<THREE.Sprite[]>([])
   const glow = useMemo(() => {
@@ -291,7 +293,7 @@ export function Water() {
 
 /** A sheet of falling water with a scrolling streak texture and foam at the foot. */
 export function Waterfall() {
-  const wf = world.data.waterfall
+  const wf = null as { x: number; z: number; top: number; bottom: number; angle: number } | null
   const streak = useMemo(() => {
     const c = document.createElement('canvas')
     c.width = 64
@@ -415,14 +417,14 @@ export function Rocks() {
       seed = (seed * 16807) % 2147483647
       return seed / 2147483647
     }
-    const { heights, voxels } = world.data
-    for (let i = 0; i < 60 && out.length < 16; i++) {
-      const x = 6 + Math.floor(rnd() * (WORLD.W - 12))
-      const z = 6 + Math.floor(rnd() * (WORLD.D - 12))
-      const h = heights[z * WORLD.W + x]
-      if (h <= WORLD.seaLevel + 1) continue
-      const id = voxels[(h * WORLD.D + z) * WORLD.W + x]
-      if (id !== 1 && id !== 13) continue
+    const sx = Math.floor(world.spawn.x)
+    const sz = Math.floor(world.spawn.z)
+    for (let i = 0; i < 200 && out.length < 16; i++) {
+      const x = sx + Math.round((rnd() - 0.5) * 90)
+      const z = sz + Math.round((rnd() - 0.5) * 90)
+      const h = heightAt(x, z)
+      if (h <= WATER_Y + 1) continue
+      if (surfaceBlock(x, z, h) !== B.grass) continue
       if (out.some((r) => Math.hypot(r.x - x, r.z - z) < 6)) continue
       out.push({ x: x + 0.5, y: h + 1, z: z + 0.5, s: 0.5 + rnd() * 0.7, rot: rnd() * Math.PI })
     }

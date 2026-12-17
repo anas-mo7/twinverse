@@ -5,7 +5,8 @@ import { Html } from '@react-three/drei'
 import { Character } from './Character'
 import { world } from './worldRuntime'
 import { controls } from './controls'
-import { boxHitsWorld, raycastVoxels } from './terrain'
+import { playerPos } from './playerPos'
+import { heightAt } from './worldgen'
 import { BLOCKS, B } from './blocks'
 import { net, type PeerState } from '../net/net'
 import { sfx } from './sound'
@@ -36,9 +37,33 @@ export function LocalPlayer({ cfg }: { cfg: PlayerConfig }) {
   const mode = useStore((s) => s.mode)
   const block = useStore((s) => s.block)
 
+  // Face the camera down the flattest way out of the spawn, so the first
+  // thing he sees is open ground rather than a cliff edge.
+  useEffect(() => {
+    const h = heightAt(world.spawn.x, world.spawn.z)
+    let bestYaw = controls.cam.yaw
+    let bestScore = Infinity
+    for (let i = 0; i < 24; i++) {
+      const yaw = (i / 24) * Math.PI * 2
+      let score = 0
+      for (let d = 4; d <= 16; d += 4) {
+        const fx = world.spawn.x + Math.sin(yaw) * d
+        const fz = world.spawn.z + Math.cos(yaw) * d
+        const bx = world.spawn.x - Math.sin(yaw) * d
+        const bz = world.spawn.z - Math.cos(yaw) * d
+        score += Math.abs(heightAt(fx, fz) - h) * 1.5 + Math.abs(heightAt(bx, bz) - h) * 2
+      }
+      if (score < bestScore) {
+        bestScore = score
+        bestYaw = yaw
+      }
+    }
+    controls.cam.yaw = bestYaw
+  }, [])
+
   const phys = useMemo<Phys>(
     () => ({
-      pos: new THREE.Vector3(world.data.spawn.x, world.data.spawn.y, world.data.spawn.z),
+      pos: new THREE.Vector3(world.spawn.x, world.spawn.y, world.spawn.z),
       vel: new THREE.Vector3(),
       onGround: false,
       facing: Math.PI,
@@ -152,11 +177,11 @@ export function LocalPlayer({ cfg }: { cfg: PlayerConfig }) {
     return () => window.clearInterval(id)
   }, [phys])
 
-  const rayHit = useMemo(() => ({ hit: null as ReturnType<typeof raycastVoxels> }), [])
+  type Hit = { x: number; y: number; z: number; nx: number; ny: number; nz: number; dist: number } | null
+  const rayHit = useMemo(() => ({ hit: null as Hit }), [])
 
   useFrame((state, rawDt) => {
     const dt = Math.min(rawDt, 1 / 24)
-    const voxels = world.data.voxels
 
     // ---- movement (camera relative)
     const yaw = controls.cam.yaw
@@ -193,7 +218,7 @@ export function LocalPlayer({ cfg }: { cfg: PlayerConfig }) {
       if (amount === 0) return
       const before = phys.pos[axis]
       phys.pos[axis] += amount
-      const hit = boxHitsWorld(voxels, phys.pos.x - PLAYER_W / 2, phys.pos.y, phys.pos.z - PLAYER_W / 2, PLAYER_W, PLAYER_H, PLAYER_W)
+      const hit = world.boxHits(phys.pos.x - PLAYER_W / 2, phys.pos.y, phys.pos.z - PLAYER_W / 2, PLAYER_W, PLAYER_H, PLAYER_W)
       if (hit) {
         phys.pos[axis] = before
         if (axis === 'y') {
@@ -210,11 +235,10 @@ export function LocalPlayer({ cfg }: { cfg: PlayerConfig }) {
 
     // fell out of the world
     if (phys.pos.y < -6) {
-      phys.pos.set(world.data.spawn.x, world.data.spawn.y + 2, world.data.spawn.z)
+      phys.pos.set(world.spawn.x, world.spawn.y + 2, world.spawn.z)
       phys.vel.set(0, 0, 0)
     }
-    phys.onGround = boxHitsWorld(
-      voxels,
+    phys.onGround = world.boxHits(
       phys.pos.x - PLAYER_W / 2,
       phys.pos.y - 0.06,
       phys.pos.z - PLAYER_W / 2,
@@ -222,6 +246,11 @@ export function LocalPlayer({ cfg }: { cfg: PlayerConfig }) {
       0.06,
       PLAYER_W,
     )
+
+    ;(window as unknown as { __tvPos?: typeof playerPos }).__tvPos = playerPos
+    playerPos.x = phys.pos.x
+    playerPos.y = phys.pos.y
+    playerPos.z = phys.pos.z
 
     if (root.current) {
       root.current.position.copy(phys.pos)
@@ -239,10 +268,11 @@ export function LocalPlayer({ cfg }: { cfg: PlayerConfig }) {
     if (desired.y < 0.8) desired.y = 0.8
     // Keep the camera out of the terrain: pull it in until it is in open air.
     let camPos = desired.clone()
-    for (let i = 0; i < 14; i++) {
-      const solid = boxHitsWorld(voxels, camPos.x - 0.25, camPos.y - 0.25, camPos.z - 0.25, 0.5, 0.5, 0.5)
+    for (let i = 0; i < 10; i++) {
+      const solid = world.boxHits(camPos.x - 0.2, camPos.y - 0.2, camPos.z - 0.2, 0.4, 0.4, 0.4)
       if (!solid) break
-      camPos = target.clone().add(off.clone().multiplyScalar(1 - (i + 1) * 0.07))
+      const shrink = Math.max(0.5, 1 - (i + 1) * 0.05)
+      camPos = target.clone().add(off.clone().multiplyScalar(shrink))
       if (camPos.y < 0.8) camPos.y = 0.8
     }
     camera.position.lerp(camPos, 1 - Math.pow(0.0015, dt))
@@ -253,7 +283,7 @@ export function LocalPlayer({ cfg }: { cfg: PlayerConfig }) {
     raycaster.setFromCamera(aim.current, camera)
     const o = raycaster.ray.origin
     const d = raycaster.ray.direction
-    const hit = raycastVoxels(voxels, o.x, o.y, o.z, d.x, d.y, d.z, 16)
+    const hit = world.raycast(o, d, 16)
     rayHit.hit = hit
 
     let gx = 0
@@ -282,7 +312,7 @@ export function LocalPlayer({ cfg }: { cfg: PlayerConfig }) {
         const build = tap.mode === 'build'
         const targetBlock = world.get(gx, gy, gz)
         if (build) {
-          const blockedByPlayer = boxHitsWorld(voxels, gx + 0.02, gy + 0.02, gz + 0.02, 0.96, 0.96, 0.96)
+          const blockedByPlayer = world.boxHits(gx + 0.02, gy + 0.02, gz + 0.02, 0.96, 0.96, 0.96)
           if (targetBlock === 0 && !blockedByPlayer) {
             world.set(gx, gy, gz, store.get().block)
             net.sendEdit(gx, gy, gz, store.get().block)
@@ -333,7 +363,7 @@ export function RemotePlayer() {
   const [alive, setAlive] = useState(false)
   const cfg = useMemo(() => (peerId ? PLAYERS[peerId] : PLAYERS.malak), [peerId])
   const group = useRef<THREE.Group>(null)
-  const target = useRef(new THREE.Vector3(world.data.spawn.x + 2, world.data.spawn.y, world.data.spawn.z))
+  const target = useRef(new THREE.Vector3(world.spawn.x + 2, world.spawn.y, world.spawn.z))
   const facing = useRef(0)
   const [moving, setMoving] = useState(false)
   const bubble = useStore((s) => s.bubble)

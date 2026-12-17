@@ -1,0 +1,259 @@
+import { B } from './blocks'
+import { WORLD_SEED } from '../config'
+
+export const H = 72
+export const WATER_Y = 13
+export const CHUNK = 24
+export const RENDER_CHUNKS = 3
+
+function hash2(x: number, z: number, seed: number) {
+  let h = x * 374761393 + z * 668265263 + seed * 144665
+  h = (h ^ (h >>> 13)) * 1274126177
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296
+}
+
+function smooth(t: number) {
+  return t * t * (3 - 2 * t)
+}
+
+function valueNoise(x: number, z: number, seed: number) {
+  const xi = Math.floor(x)
+  const zi = Math.floor(z)
+  const xf = smooth(x - xi)
+  const zf = smooth(z - zi)
+  const a = hash2(xi, zi, seed)
+  const b = hash2(xi + 1, zi, seed)
+  const c = hash2(xi, zi + 1, seed)
+  const d = hash2(xi + 1, zi + 1, seed)
+  return (a * (1 - xf) + b * xf) * (1 - zf) + (c * (1 - xf) + d * xf) * zf
+}
+
+export function fbm(x: number, z: number, seed: number, octaves = 3) {
+  let v = 0
+  let amp = 0.5
+  let freq = 1
+  let total = 0
+  for (let i = 0; i < octaves; i++) {
+    v += valueNoise(x * freq, z * freq, seed + i * 31) * amp
+    total += amp
+    amp *= 0.5
+    freq *= 2
+  }
+  return v / total
+}
+
+function naturalHeight(x: number, z: number): number {
+  const cont = fbm(x * 0.0042, z * 0.0042, WORLD_SEED, 3)
+  const region = fbm(x * 0.013, z * 0.013, WORLD_SEED + 53, 3)
+  const hills = fbm(x * 0.038, z * 0.038, WORLD_SEED + 101, 3)
+  const detail = fbm(x * 0.1, z * 0.1, WORLD_SEED + 211, 2)
+
+  const land = (cont - 0.44) * 76
+  const rise = Math.min(1, Math.max(0, land / 8))
+  const peaks = Math.pow(Math.max(0, cont - 0.62) / 0.38, 2) * 14
+  const natural =
+    WATER_Y +
+    land +
+    (region - 0.5) * 11 * rise +
+    (hills - 0.5) * 3.4 * rise +
+    peaks * rise +
+    (detail - 0.5) * 1.1
+  return natural
+}
+
+let flatCache: number | null = null
+function flatLevel() {
+  if (flatCache === null) flatCache = naturalHeight(0, 0)
+  return flatCache
+}
+
+function rawHeight(x: number, z: number): number {
+  const natural = naturalHeight(x, z)
+  // A flat clearing at the middle of the map that blends into the land, so the
+  // first look is open ground and the horizon still has hills.
+  const flat = flatLevel()
+  const d = Math.hypot(x, z)
+  const t = Math.min(1, Math.max(0, (d - 9) / 26))
+  const blend = t * t * (3 - 2 * t)
+  return flat + (natural - flat) * blend
+}
+
+/**
+ * One continuous height field. The raw field is low-pass filtered so the
+ * surface steps one block at a time instead of forming terraces.
+ */
+export function heightAt(x: number, z: number): number {
+  const a = rawHeight(x, z)
+  const b = rawHeight(x + 1.6, z)
+  const c = rawHeight(x - 1.6, z)
+  const d = rawHeight(x, z + 1.6)
+  const e = rawHeight(x, z - 1.6)
+  const h = (a * 2 + b + c + d + e) / 6
+  return Math.max(1, Math.min(H - 10, Math.round(h)))
+}
+
+export function surfaceBlock(x: number, z: number, h = heightAt(x, z)) {
+  if (h <= WATER_Y + 1) return B.sand
+  if (h >= WATER_Y + 26) return B.snow
+  return B.grass
+}
+
+/** Terrain only. Trees and decorations sit on top of this. */
+export function blockAt(x: number, y: number, z: number): number {
+  if (y < 0 || y >= H) return 0
+  const h = heightAt(x, z)
+  if (y <= h) {
+    if (y === h) return surfaceBlock(x, z, h)
+    if (y > h - 4) return h <= WATER_Y + 1 ? B.sand : B.dirt
+    return B.stone
+  }
+  if (y <= WATER_Y) return B.water
+  return 0
+}
+
+const TREE_CELL = 7
+
+interface Tree {
+  x: number
+  z: number
+  h: number
+  kind: number
+}
+
+let spawnCache: { x: number; y: number; z: number } | null = null
+export function spawnPoint() {
+  if (!spawnCache) spawnCache = findSpawn()
+  return spawnCache
+}
+
+function treeInCell(cellX: number, cellZ: number): Tree | null {
+  if (hash2(cellX, cellZ, WORLD_SEED + 777) > 0.42) return null
+  const x = cellX * TREE_CELL + 1 + Math.floor(hash2(cellX, cellZ, WORLD_SEED + 778) * (TREE_CELL - 2))
+  const z = cellZ * TREE_CELL + 1 + Math.floor(hash2(cellX, cellZ, WORLD_SEED + 779) * (TREE_CELL - 2))
+  const h = heightAt(x, z)
+  if (h <= WATER_Y + 2 || h >= WATER_Y + 24) return null
+  if (surfaceBlock(x, z, h) !== B.grass) return null
+  const sp = spawnPoint()
+  if (Math.hypot(x - sp.x, z - sp.z) < 24) return null
+  return { x, z, h, kind: hash2(cellX, cellZ, WORLD_SEED + 780) }
+}
+
+/** Writes one tree into `set`, skipping anything outside the target chunk. */
+function stampTree(t: Tree, ox: number, oz: number, set: (lx: number, y: number, lz: number, id: number) => void) {
+  const put = (wx: number, y: number, wz: number, id: number) => {
+    const lx = wx - ox
+    const lz = wz - oz
+    if (lx < 0 || lx >= CHUNK || lz < 0 || lz >= CHUNK || y < 0 || y >= H) return
+    set(lx, y, lz, id)
+  }
+  const r = t.kind
+  if (r > 0.72) {
+    // spruce: stacked skirts
+    const trunk = 5 + Math.floor(r * 3)
+    for (let i = 1; i <= trunk; i++) put(t.x, t.h + i, t.z, B.log)
+    let radius = 2.4 + r * 0.6
+    let y = t.h + 2
+    while (radius > 0.9) {
+      const rr = Math.ceil(radius)
+      for (let dx = -rr; dx <= rr; dx++)
+        for (let dz = -rr; dz <= rr; dz++) {
+          if (Math.hypot(dx, dz) > radius) continue
+          put(t.x + dx, y, t.z + dz, B.leavesTeal)
+        }
+      y += 1
+      radius -= 0.45
+    }
+    put(t.x, y, t.z, B.leavesTeal)
+    put(t.x, y + 1, t.z, B.leavesTeal)
+    return
+  }
+  const tall = r < 0.2
+  const trunk = tall ? 5 + Math.floor(r * 8) : 3 + Math.floor(r * 6)
+  for (let i = 1; i <= trunk; i++) put(t.x, t.h + i, t.z, B.log)
+  const leaf = r > 0.55 ? B.leavesWarm : B.leaves
+  const rx = tall ? 1.9 + r : 2.4 + r * 1.4
+  const ry = tall ? 2.8 + r : 2.2 + r * 1.2
+  const cy = t.h + trunk + (tall ? 1.2 : 0.6)
+  const steps = Math.ceil(Math.max(rx, ry))
+  for (let oy = -Math.ceil(ry); oy <= Math.ceil(ry); oy++)
+    for (let dx = -steps; dx <= steps; dx++)
+      for (let dz = -steps; dz <= steps; dz++) {
+        const d = (dx * dx) / (rx * rx) + (oy * oy) / (ry * ry) + (dz * dz) / (rx * rx)
+        if (d > 1) continue
+        if (Math.abs(dx) + Math.abs(dz) > rx * 1.45) continue
+        put(t.x + dx, Math.round(cy + oy), t.z + dz, leaf)
+      }
+  put(t.x, t.h + trunk, t.z, B.log)
+  put(t.x, t.h + trunk + 1, t.z, B.leaves)
+}
+
+export const chunkIdx = (x: number, y: number, z: number) => (y * CHUNK + z) * CHUNK + x
+
+export function generateChunk(cx: number, cz: number): Uint8Array {
+  const out = new Uint8Array(CHUNK * CHUNK * H)
+  const ox = cx * CHUNK
+  const oz = cz * CHUNK
+  for (let z = 0; z < CHUNK; z++) {
+    for (let x = 0; x < CHUNK; x++) {
+      const wx = ox + x
+      const wz = oz + z
+      const h = heightAt(wx, wz)
+      for (let y = 0; y <= h; y++) {
+        let id: number = B.stone
+        if (y === h) id = surfaceBlock(wx, wz, h)
+        else if (y > h - 4) id = h <= WATER_Y + 1 ? B.sand : B.dirt
+        out[chunkIdx(x, y, z)] = id
+      }
+      for (let y = h + 1; y <= WATER_Y; y++) out[chunkIdx(x, y, z)] = B.water
+    }
+  }
+
+  const cell0x = Math.floor((ox - 4) / TREE_CELL)
+  const cell1x = Math.floor((ox + CHUNK + 4) / TREE_CELL)
+  const cell0z = Math.floor((oz - 4) / TREE_CELL)
+  const cell1z = Math.floor((oz + CHUNK + 4) / TREE_CELL)
+  for (let cellX = cell0x; cellX <= cell1x; cellX++)
+    for (let cellZ = cell0z; cellZ <= cell1z; cellZ++) {
+      const t = treeInCell(cellX, cellZ)
+      if (!t) continue
+      stampTree(t, ox, oz, (lx, y, lz, id) => {
+        const i = chunkIdx(lx, y, lz)
+        if (out[i] === 0 || id !== B.log) out[i] = id
+      })
+    }
+  return out
+}
+
+/** A flat, dry, solid spot close to the middle of the map. */
+export function findSpawn() {
+  for (let r = 0; r < 90; r += 2) {
+    const steps = Math.max(8, Math.round(r * 1.2))
+    for (let i = 0; i < steps; i++) {
+      const a = (i / steps) * Math.PI * 2
+      const x = Math.round(Math.cos(a) * r)
+      const z = Math.round(Math.sin(a) * r)
+      const h = heightAt(x, z)
+      if (h < WATER_Y + 4 || h >= WATER_Y + 20) continue
+      let nearWater = false
+      for (let a = 0; a < 8; a++) {
+        const aa = (a / 8) * Math.PI * 2
+        if (heightAt(x + Math.round(Math.cos(aa) * 9), z + Math.round(Math.sin(aa) * 9)) <= WATER_Y + 1) {
+          nearWater = true
+          break
+        }
+      }
+      if (nearWater) continue
+      let flat = true
+      for (let dx = -7; dx <= 7 && flat; dx++)
+        for (let dz = -7; dz <= 7; dz++) {
+          if (Math.abs(heightAt(x + dx, z + dz) - h) > 2) {
+            flat = false
+            break
+          }
+        }
+      if (!flat) continue
+      return { x: x + 0.5, y: h + 1.02, z: z + 0.5 }
+    }
+  }
+  return { x: 0.5, y: WATER_Y + 4, z: 0.5 }
+}

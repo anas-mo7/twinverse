@@ -6,9 +6,9 @@ import * as THREE from 'three'
 // ---------------------------------------------------------------------------
 
 export const TILE = 32
-const COLS = 4
-const ROWS = 8
-const SIZE_W = TILE * COLS
+export const COLS = 4
+export const ROWS = 8
+export const SIZE_W = TILE * COLS
 const SIZE_H = TILE * ROWS
 
 export const T = {
@@ -409,7 +409,8 @@ export function getAtlas(): THREE.CanvasTexture {
   for (let i = 0; i < COLS * ROWS; i++) drawTile(ctx, i)
   const tex = new THREE.CanvasTexture(canvas)
   tex.magFilter = THREE.NearestFilter
-  tex.minFilter = THREE.LinearMipmapLinearFilter
+  tex.generateMipmaps = false
+  tex.minFilter = THREE.LinearFilter
   tex.colorSpace = THREE.SRGBColorSpace
   tex.anisotropy = 4
   atlasTexture = tex

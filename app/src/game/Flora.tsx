@@ -1,11 +1,8 @@
 import { useMemo } from 'react'
 import * as THREE from 'three'
 import { world } from './worldRuntime'
-import { B, BLOCKS } from './blocks'
-import { idx, inBounds } from './terrain'
-import { WORLD } from '../config'
-
-const { W, D, H } = WORLD
+import { B } from './blocks'
+import { heightAt, surfaceBlock, WATER_Y } from './worldgen'
 
 function flowerTexture(kind: 'flower' | 'tuft') {
   const c = document.createElement('canvas')
@@ -66,8 +63,6 @@ function crossGeometry(size: number, height: number) {
 
 export function Flora() {
   const { flowers, tufts } = useMemo(() => {
-    const voxels = world.data.voxels
-    const heights = world.data.heights
     const flowers: { x: number; y: number; z: number; c: THREE.Color }[] = []
     const tufts: { x: number; y: number; z: number }[] = []
     let seed = 991
@@ -76,13 +71,15 @@ export function Flora() {
       return seed / 0x7fffffff
     }
     const palette = ['#ff8bd1', '#ffd166', '#c9a6ff', '#ffffff', '#ff6b6b']
-    for (let i = 0; i < 2600; i++) {
-      const x = 4 + Math.floor(rnd() * (W - 8))
-      const z = 4 + Math.floor(rnd() * (D - 8))
-      const h = heights[z * W + x]
-      if (h < 1 || h > H - 4) continue
-      if (voxels[idx(x, h, z)] !== B.grass) continue
-      if (voxels[idx(x, h + 1, z)] !== 0) continue
+    const cx = Math.floor(world.spawn.x)
+    const cz = Math.floor(world.spawn.z)
+    for (let i = 0; i < 3200; i++) {
+      const x = cx + Math.round((rnd() - 0.5) * 96)
+      const z = cz + Math.round((rnd() - 0.5) * 96)
+      const h = heightAt(x, z)
+      if (h <= WATER_Y + 1) continue
+      if (surfaceBlock(x, z, h) !== B.grass) continue
+      if (world.get(x, h + 1, z) !== 0) continue
       const px = x + 0.2 + rnd() * 0.6
       const pz = z + 0.2 + rnd() * 0.6
       const py = h + 1
