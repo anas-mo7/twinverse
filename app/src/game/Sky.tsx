@@ -346,8 +346,14 @@ export function Waterfall() {
     return new THREE.CanvasTexture(c)
   }, [])
 
+  const sheetMat = useRef<THREE.MeshBasicMaterial>(null)
   useFrame((_, dt) => {
     streak.offset.y -= dt * 1.6
+    // water is never the brightest thing in a night scene
+    if (sheetMat.current) {
+      const day = Math.min(1, Math.max(0, skyPalette.sunIntensity / 2.2))
+      sheetMat.current.opacity = 0.16 + day * 0.46
+    }
   })
 
   if (!wf) return null
@@ -359,6 +365,7 @@ export function Waterfall() {
       <mesh>
         <planeGeometry args={[2.5, height]} />
         <meshBasicMaterial
+          ref={sheetMat}
           map={streak}
           transparent
           opacity={0.62}

@@ -257,19 +257,27 @@ function stampFall(ox: number, oz: number, set: (wx: number, y: number, wz: numb
   // the falling column, one block out from the face
   for (let dz = -1; dz <= 1; dz++)
     for (let y = s.base + 1; y <= crest; y++) set(s.x + 3, y, s.z + dz, y === crest ? B.water : 0)
-  // a basin cut into the ground at the foot
-  for (let dx = -2; dx <= 4; dx++)
-    for (let dz = -3; dz <= 3; dz++) {
-      const d = Math.hypot(dx - 1, dz) / 3.2
-      if (d > 1) continue
-      const wx = s.x + 3 + dx
-      const wz = s.z + dz
+  // a basin cut into the ground at the foot, with a rim that holds the water
+  const poolX = s.x + 4
+  const poolZ = s.z
+  for (let dx = -4; dx <= 4; dx++)
+    for (let dz = -4; dz <= 4; dz++) {
+      const d = Math.hypot(dx, dz) / 3.8
+      const wx = poolX + dx
+      const wz = poolZ + dz
       const ground = heightAt(wx, wz)
-      if (ground > s.base + 2) continue
-      const floor = s.base - 2 + Math.round(d * 1.4)
+      if (ground > s.base + 3) continue
+      if (d > 1) {
+        // rim: one block proud so the water sits in a bowl
+        if (d < 1.22 && ground <= s.base + 1) {
+          for (let y = ground + 1; y <= s.base + 1; y++) set(wx, y, wz, B.sand)
+        }
+        continue
+      }
+      const floor = s.base - 2 + Math.round(d * 1.6)
       for (let y = ground; y > floor; y--) if (y > WATER_Y) set(wx, y, wz, 0)
       set(wx, floor, wz, B.sand)
-      for (let y = floor + 1; y <= s.base - 1; y++) set(wx, y, wz, B.water)
+      for (let y = floor + 1; y <= s.base; y++) set(wx, y, wz, B.water)
     }
 }
 
