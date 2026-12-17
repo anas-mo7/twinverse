@@ -170,12 +170,13 @@ export function Lanterns() {
       const z = Math.round(sp.z + Math.sin(a) * rad)
       const h = heightAt(x, z)
       if (h <= WATER_Y + 2) continue
-      let rough = false
-      for (let d = 0; d < 4 && !rough; d++) {
+      // keep the post off a cliff edge, but do not reject ordinary rolling ground
+      let worst = 0
+      for (let d = 0; d < 4; d++) {
         const aa = (d / 4) * Math.PI * 2
-        if (Math.abs(heightAt(x + Math.round(Math.cos(aa) * 2), z + Math.round(Math.sin(aa) * 2)) - h) > 1) rough = true
+        worst = Math.max(worst, Math.abs(heightAt(x + Math.round(Math.cos(aa) * 2), z + Math.round(Math.sin(aa) * 2)) - h))
       }
-      if (rough) continue
+      if (worst > 2) continue
       out.push({ x: x + 0.5, y: h + 1, z: z + 0.5 })
     }
     return out

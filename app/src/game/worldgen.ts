@@ -78,12 +78,12 @@ function rawHeight(x: number, z: number): number {
   // Rolling ground close to the player: the clearing stays level enough to
   // build on, but small rises and shallow dips start a few steps out instead
   // of a bare plate with the relief pushed to the horizon.
-  const roll = (fbm(x * 0.034, z * 0.034, WORLD_SEED + 307, 3) - 0.5) * 4.2
+  const roll = (fbm(x * 0.034, z * 0.034, WORLD_SEED + 307, 3) - 0.5) * 3.2
   const tr = Math.min(1, Math.max(0, (d - 10) / 16))
   const rollW = tr * tr * (3 - 2 * tr)
   // High-frequency wobble: without it every height contour runs as a long
   // straight staircase edge, which is what read as a terrace band.
-  const grit = (fbm(x * 0.21, z * 0.21, WORLD_SEED + 401, 2) - 0.5) * 1.5
+  const grit = (fbm(x * 0.16, z * 0.16, WORLD_SEED + 401, 2) - 0.5) * 1.2
   const tg = Math.min(1, Math.max(0, (d - 6) / 12))
   const gritW = tg * tg * (3 - 2 * tg)
   return flat + (natural - flat) * blend + roll * rollW + grit * gritW

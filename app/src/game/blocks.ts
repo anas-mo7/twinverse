@@ -111,15 +111,21 @@ function drawTile(ctx: CanvasRenderingContext2D, id: number) {
     case T.grassSide: {
       base(ctx, x, y, '#7a5236')
       noise(ctx, x, y, 12, 0.2, 0.8)
-      // grass lip over dirt
+      // grass lip over dirt: a deep green band with roots hanging into the soil,
+      // so a one-block step reads as turf rather than a brown wall
       ctx.fillStyle = '#5d8f57'
-      ctx.fillRect(x, y, TILE, 9)
+      ctx.fillRect(x, y, TILE, 16)
       ctx.fillStyle = '#3d7d3c'
       for (let i = 0; i < TILE; i += 3) {
-        const h = 6 + Math.floor(r() * 5)
-        ctx.fillRect(x + i, y + 9 - h + 6, 2, h)
+        const h = 8 + Math.floor(r() * 7)
+        ctx.fillRect(x + i, y + 16 - h + 8, 2, h)
       }
-      speckle(ctx, x, y + 10, 13, 'rgba(60,40,25,0.5)', 40, 1.6)
+      ctx.fillStyle = '#2f6b30'
+      for (let i = 1; i < TILE; i += 5) {
+        const h = 5 + Math.floor(r() * 6)
+        ctx.fillRect(x + i, y + 16, 1, h)
+      }
+      speckle(ctx, x, y + 17, 13, 'rgba(60,40,25,0.5)', 30, 1.6)
       break
     }
     case T.dirt: {
